@@ -372,7 +372,8 @@ async function makeReport(env, facts, opts) {
 
   const err = new Error('model_output_unparsable');
   err.code3799 = 'model_error';
-  err.debugRaw = (responseText(first) + '\n---\n' + responseText(second)).slice(0, 1500);
+  err.debugRaw = ('TEXT1=' + responseText(first) + ' || TEXT2=' + responseText(second) +
+    ' || RAW1=' + JSON.stringify(first).slice(0, 700) + ' || RAW2=' + JSON.stringify(second).slice(0, 700)).slice(0, 2000);
   throw err;
 }
 
