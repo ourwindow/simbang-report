@@ -664,7 +664,7 @@
     [/(이|가)?\s*아닙니다$/, '아님'],
     [/(이|가)?\s*아니에요$/, '아님'],
     [/(입니다|이에요|예요)$/, '임'],
-    [/(다|라고)\s*(하더라고요|하더라|합니다|해요|했습니다|했어요|한다|해)$/, '다고 함'],
+    [/(다고|라고)\s*(하더라고요|하더라|합니다|해요|했습니다|했어요|한다|해)$/, '다고 함'],
     [/(나누었습니다|나누었어요|나눴습니다|나눴어요)$/, '나눔'],
     [/(읽어 ?드릴게요|읽어 ?드리겠습니다|읽겠습니다|읽었습니다|읽었어요)$/, '읽음'],
     [/(전했습니다|전했어요|말씀드렸습니다|말씀드렸어요)$/, '전함'],
@@ -673,12 +673,51 @@
     [/(축복했습니다|축복했어요|축복해 ?드렸습니다|축복해 ?드렸어요)$/, '축복함'],
     [/(방문했습니다|방문했어요|심방했습니다|심방했어요|찾아뵈었습니다|찾아뵀어요)$/, '방문함'],
     [/(있어요|있습니다)$/, '있음'],
+    [/(립니다)$/, '림'],
     [/(됩니다)$/, '됨'],
+    [/(합니다)$/, '함'],
+    [/(습니다)$/, '음'],
+    [/(입니다)$/, '임'],
     [/(했습니다|하였습니다|했어요|하였어요)$/, '함'],
     [/(았|었|였)(습니다|어요|다|네요|거든요|는데요)$/, '$1음'],
     [/(려고요|려고 해요|려고 합니다)$/, '려고 함'],
     [/(해요|합니다|한다)$/, '함']
   ];
+
+  // 구어체 종결을 보고서 문체로 바꾼다. (내용은 그대로 두고 어미만)
+  var SPEECH_RULES = [
+    [/(\S+)\s*주세요[.!?…]*$/, '$1 주시기를 안내함'],
+    [/(\S+)\s*주십시오[.!?…]*$/, '$1 주시기를 안내함'],
+    [/(\S+)\s*세요[.!?…]*$/, '$1시기를 권면함'],
+    [/(\S+)\s*십시오[.!?…]*$/, '$1시기를 권면함'],
+    [/거예요[.!?…]*$/, '것입니다'],
+    [/거에요[.!?…]*$/, '것입니다'],
+    [/거든요[.!?…]*$/, '습니다'],
+    [/네요[.!?…]*$/, '습니다'],
+    [/군요[.!?…]*$/, '습니다'],
+    [/지요[.!?…]*$/, '습니다'],
+    [/죠[.!?…]*$/, '습니다'],
+    [/겠어요[.!?…]*$/, '겠습니다'],
+    [/해요[.!?…]*$/, '합니다'],
+    [/여요[.!?…]*$/, '입니다'],
+    [/려요[.!?…]*$/, '립니다'],
+    [/녀요[.!?…]*$/, '닙니다'],
+    [/셔요[.!?…]*$/, '십니다'],
+    [/에요[.!?…]*$/, '입니다'],
+    [/어요[.!?…]*$/, '습니다'],
+    [/아요[.!?…]*$/, '습니다']
+  ];
+
+  function reportize(sentence) {
+    var t = tidy(sentence).replace(/[.!?…]+$/, '').trim();
+    for (var i = 0; i < SPEECH_RULES.length; i++) {
+      if (SPEECH_RULES[i][0].test(t)) {
+        t = t.replace(SPEECH_RULES[i][0], SPEECH_RULES[i][1]);
+        break;
+      }
+    }
+    return nominalize(t).replace(/\s+/g, ' ').trim();
+  }
 
   function nominalize(t) {
     var s = t.replace(/[.!?…]+$/, '').trim();
@@ -697,11 +736,11 @@
   }
 
   function compress(sentence, max) {
-    return clip(nominalize(tidy(sentence)), max || 62);
+    return clip(reportize(sentence), max || 62);
   }
 
   function compressLong(sentence, max) {
-    return clip(nominalize(tidy(sentence)), max || 160);
+    return clip(reportize(sentence), max || 160);
   }
 
   function dedupeJoin(items) {
@@ -798,13 +837,13 @@
         var nxt = minSents[vIdx + 1] ? tidy(minSents[vIdx + 1]) : '';
         quote = (nxt && nxt.length >= 12 && !/^(네|예|그래요)/.test(nxt)) ? nxt : own;
       }
-      acts.push('• 말씀 — ' + verse[0] + (quote ? ': ' + clip(quote, 220) : ' 말씀을 읽고 나눔'));
+      acts.push('• 말씀 — ' + verse[0] + (quote ? ': ' + clip(reportize(quote), 220) : ' 말씀을 읽고 나눔'));
     } else if (/(말씀|성경|본문|봉독|읽어|설교)/.test(allMin)) {
       var wIdx = -1;
       for (var wi = 0; wi < minSents.length; wi++) {
         if (/(말씀|성경|본문|봉독|읽어|설교)/.test(minSents[wi])) { wIdx = wi; break; }
       }
-      acts.push('• 말씀 — ' + (wIdx >= 0 ? clip(tidy(minSents[wIdx]), 200) : '성경 말씀을 읽고 나눔'));
+      acts.push('• 말씀 — ' + (wIdx >= 0 ? compressLong(minSents[wIdx], 200) : '성경 말씀을 읽고 나눔'));
     }
     if (/(축복|안수|축도)/.test(allMin)) acts.push('• 축복 — ' + (/안수/.test(allMin) ? '안수와 함께 축복 기도' : '축복 기도'));
     // 이미 한 기도만 적는다. "기도하겠습니다" 같은 약속은 3번 칸으로 보낸다.
@@ -812,7 +851,7 @@
     for (var pi = 0; pi < minSents.length; pi++) {
       if (/(기도했습니다|기도했어요|기도드렸|통성기도|중보기도했습니다|함께 기도했습니다|함께 기도했어요)/.test(minSents[pi])) { pIdx = pi; break; }
     }
-    if (pIdx >= 0) acts.push('• 기도 — ' + clip(tidy(minSents[pIdx]), 200));
+    if (pIdx >= 0) acts.push('• 기도 — ' + compressLong(minSents[pIdx], 200));
     var counsel = [];
     minSents.forEach(function (s) {
       if (counsel.length >= 2) return;
@@ -822,7 +861,7 @@
       if (pIdx >= 0 && s === minSents[pIdx]) return;
       counsel.push(s);
     });
-    counsel.forEach(function (s) { acts.push('• 권면 — ' + clip(tidy(s), 200)); });
+    counsel.forEach(function (s) { acts.push('• 권면 — ' + compressLong(s, 220)); });
     if (/(찬송|찬양|성찬)/.test(allMin)) acts.push('• 예배 — 찬송과 함께 예배');
     if (/(수요예배|주일예배|새벽기도|목장|구역|모임)/.test(allMin)) acts.push('• 안내 — 교회 예배·모임 일정 안내');
     if (!acts.length) acts.push('• 심방 — 성도와 대화를 나눔');
@@ -959,7 +998,8 @@
     'acts는 교역자가 실제로 한 사역(심방·기도·말씀·권면·축복·안내) 2~4개, '+
     'heard는 성도가 말한 내용을 3~7개로, 각 항목 앞에 [기도제목], [마음·상황], [가족·생활 소식], [건강], [일·경제], [감사·은혜], [교회] 중 하나를 붙이세요. 기도제목은 빠짐없이 그대로 살립니다. '+
     'next는 교역자가 약속한 후속 행동과 필요한 다음 단계 2~5개이며, 중보기도할 제목을 반드시 포함합니다. '+
-    '각 항목은 90자 이내의 한국어 평서문으로, 불릿 기호 없이 문장만 쓰세요.';
+    '각 항목은 90자 이내의 한국어 평서문으로, 불릿 기호 없이 문장만 쓰세요. '+
+    '문체는 보고서 서술체(~하였음, ~권면함, ~안내함, ~요청함, ~하고 있음)로 쓰고, "~거예요/~주세요/~해요/~거든요" 같은 구어체 어미는 절대 쓰지 마세요.';
 
   function buildTranscript(limit) {
     var all = state.lines.map(function (l) {
@@ -998,7 +1038,7 @@
 
   function toBullets(arr, max) {
     var seen = {};
-    return toArr(arr).map(cleanItem).filter(function (t) {
+    return toArr(arr).map(function (x) { return reportize(cleanItem(x)); }).filter(function (t) {
       if (!t || t.length < 2) return false;
       var k = t.slice(0, 16);
       if (seen[k]) return false;
@@ -1644,7 +1684,7 @@
   }
 
   function isPinned(text, key) {
-    var t = tidy(text);
+    var t = reportize(text);
     return state.pins[key].some(function (x) { return x === t; });
   }
 
@@ -1655,7 +1695,7 @@
   }
 
   function addPin(line, key, btn) {
-    var text = tidy(line.text);
+    var text = reportize(line.text);
     if (!text) return;
     if (isPinned(text, key)) return;
     state.pins[key].push(text);
