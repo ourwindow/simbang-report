@@ -1,0 +1,20 @@
+{
+  "name": "심방 사역보고서",
+  "short_name": "심방보고서",
+  "description": "심방 대화를 브라우저 안에서만 정리해 '실제로 한 사역 / 상대가 말한 핵심 / 다음에 할 일' 세 칸 보고서로 만드는 도구. 녹음·전사문은 서버로 보내지 않고 저장하지 않습니다.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "lang": "ko",
+  "dir": "ltr",
+  "background_color": "#F7F4EE",
+  "theme_color": "#F7F4EE",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
