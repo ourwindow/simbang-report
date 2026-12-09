@@ -583,6 +583,9 @@
           dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' },
           progress_callback: asrDownloadProgress
         });
+        if (ASR.pipe && ASR.pipe !== pipe) {
+          try { ASR.pipe.dispose(); } catch (e) {}
+        }
         ASR.pipe = pipe;
         ASR.pipeKey = id;
         asrHookChunks(pipe);
@@ -694,7 +697,8 @@
         var t = typeof out === 'string' ? out : (out && (out.response || out.text)) || '';
         t = String(t).trim();
         if (token !== ASR.token) return null;
-        if (!t || t.length < text.length * 0.4 || t.length > text.length * 2.4) return null;
+        if (!t || t.length < text.length * 0.4) return null;
+        if (t.length > text.length * 3 + 300) return null;
         if (!/(교역자|성도)\s*:/.test(t)) return null;
         return t;
       })
