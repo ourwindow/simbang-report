@@ -149,7 +149,7 @@
       state.sttOn = false;
       $('#sttSwitchWrap').hidden = true;
       $('#sttPrivacy').hidden = true;
-      setSttNote('이 브라우저는 실시간 받아쓰기를 지원하지 않습니다(iOS Safari 등). 녹음은 그대로 되고, 정지 후 전사문을 붙여넣거나 직접 입력할 수 있습니다.', false);
+      setSttNote('이 브라우저는 실시간 받아쓰기를 지원하지 않습니다(아이폰 사파리 등). 녹음은 그대로 되고, 정지하면 기기 안에서 자동으로 글자로 옮깁니다.', false);
     }
   }
 
@@ -178,7 +178,7 @@
     r.onerror = function (ev) {
       if (ev.error === 'no-speech' || ev.error === 'aborted') return;
       state.sttBlocked = true;
-      setSttNote('실시간 받아쓰기를 쓸 수 없습니다(' + ev.error + '). 녹음은 계속되고, 정지 후 전사문을 붙여넣거나 직접 입력할 수 있습니다.', true);
+      setSttNote('실시간 받아쓰기를 쓸 수 없습니다(' + ev.error + '). 녹음은 계속되고, 정지하면 기기 안에서 자동으로 글자로 옮깁니다.', true);
       $('#liveInterim').textContent = '';
     };
     r.onend = function () {
@@ -282,7 +282,7 @@
   function startRecording() {
     if (state.recording) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
-      setSttNote('이 브라우저는 녹음을 지원하지 않습니다. 아래 "파일 · 전사문"으로 올려 주세요.', true);
+      setSttNote('이 브라우저는 녹음을 지원하지 않습니다. 아래 "파일 올리기"에서 올려 주세요.', true);
       return;
     }
     $('#recBtn').disabled = true;
@@ -383,7 +383,8 @@
     $('#audioReview').hidden = false;
     $('#audioReviewMeta').textContent = audio.name + (audio.size ? ' · ' + fmtSize(audio.size) : '');
     $('#fileNext').disabled = false;
-    $('#fileNextHint').textContent = '자동으로 옮긴 전사문을 확인하고 고칠 수 있습니다.';    setRecUi(state.recording);
+    $('#fileNextHint').textContent = '자동으로 옮긴 글을 확인하고 고칠 수 있습니다.';
+    setRecUi(state.recording);
   }
 
   function clearAudio() {
@@ -713,12 +714,12 @@
     var s = String(msg || '');
     if (/멈췄|취소/.test(s)) return '자동 글자 변환을 멈췄습니다.';
     if (/읽지 못했/.test(s)) return '이 파일은 소리를 읽지 못했습니다. 폰 음성메모(m4a)·mp3·wav 파일인지 확인해 주세요.';
-    if (/메모리|memory|allocation/i.test(s)) return '기기 메모리가 부족해 글자 변환을 마치지 못했습니다. 녹음을 나눠 올리거나 전사문을 붙여넣어 주세요.';
+    if (/메모리|memory|allocation/i.test(s)) return '기기 메모리가 부족해 글자 변환을 마치지 못했습니다. 녹음을 나눠 올리거나 아래 2번 칸에 직접 적어 주세요.';
     if (/불러오지 못했|network|fetch|internet|import/i.test(s)) return '글자 변환 도구를 내려받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.';
     if (/너무 짧/.test(s)) return '녹음이 너무 짧아 옮길 말이 없습니다.';
     if (/너무 길/.test(s)) return '녹음이 60분을 넘어 이 기기에서 한 번에 처리하기 어렵습니다. 파일을 나눠 올려 주세요.';
     if (/말소리를 찾지 못/.test(s)) return '녹음에서 말소리를 찾지 못했습니다. 소리가 너무 작았다면 다시 녹음해 주세요.';
-    return '자동 글자 변환을 마치지 못했습니다. 다시 시도하거나 아래 2번 칸에 전사문을 붙여넣어 주세요.';
+    return '자동 글자 변환을 마치지 못했습니다. 다시 시도하거나 아래 2번 칸에 직접 적어 주세요.';
   }
 
   function autoTranscribe(blob, opts) {
@@ -744,10 +745,10 @@
     asrSet('load', (fromRecord ? '녹음을' : '올린 파일을') + ' 글자로 옮길 준비를 하고 있습니다.', null, '');
 
     function fail(msg) {
-      asrSet('fail', asrErrText(msg), 0, '녹음 파일은 그대로 있습니다. ‘다시 글자로 옮기기’를 누르거나, 아래 2번 칸에 전사문을 붙여넣어 주세요.');
+      asrSet('fail', asrErrText(msg), 0, '녹음 파일은 그대로 있습니다. ‘다시 글자로 옮기기’를 누르거나, 아래 2번 칸에 직접 적어 주세요.');
       $('#asrRetry').hidden = false;
       var st = $('#sttNote');
-      if (st && fromRecord) st.textContent = '자동 글자 변환이 끝나지 않았습니다. 직접 전사문을 넣어 주세요.';
+      if (st && fromRecord) st.textContent = '자동 글자 변환이 끝나지 않았습니다. 직접 적어 넣어 주세요.';
     }
 
     return decodeAudioBlob(blob).then(function (decoded) {
@@ -788,11 +789,11 @@
       });
     }).then(function (r) {
       if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
-      if (!loadTranscript(r.text)) throw new Error('전사문에서 발화를 찾지 못했습니다');
+      if (!loadTranscript(r.text)) throw new Error('옮긴 글에서 말을 찾지 못했습니다');
       $('#transcriptInput').value = r.text;
       $('#fileNext').disabled = false;
       $('#recNext').disabled = false;
-      $('#fileNextHint').textContent = '자동으로 옮긴 전사문을 확인하고 고칠 수 있습니다.';
+      $('#fileNextHint').textContent = '자동으로 옮긴 글을 확인하고 고칠 수 있습니다.';
       var note = [];
       if (r.hits) note.push('교회·심방 단어 ' + r.hits + '곳을 바로잡았습니다.');
       if (r.refined) note.push('문장과 화자도 한 번 다듬었습니다.');
@@ -807,7 +808,7 @@
     }).catch(function (e) {
       var msg = String((e && e.message) || e || '');
       if (token !== ASR.token || ASR.cancel || /멈췄/.test(msg)) {
-        asrSet('fail', '자동 글자 변환을 멈췄습니다.', 0, '녹음 파일은 그대로 있습니다. 다시 시도하거나 전사문을 붙여넣으세요.');
+        asrSet('fail', '자동 글자 변환을 멈췄습니다.', 0, '녹음 파일은 그대로 있습니다. 다시 시도하거나 직접 적어 넣으세요.');
         $('#asrRetry').hidden = false;
         return;
       }
@@ -837,7 +838,7 @@
   function renderLive() {
     var box = $('#liveLines');
     if (!state.lines.length) {
-      box.innerHTML = '<p class="empty">아직 전사된 내용이 없습니다. 녹음을 시작하면 여기에 쌓입니다.</p>';
+      box.innerHTML = '<p class="empty">아직 옮긴 글이 없습니다. 녹음을 시작하면 여기에 쌓입니다.</p>';
       return;
     }
     box.innerHTML = '';
@@ -1064,7 +1065,7 @@
   function loadTranscript(raw) {
     var entries = parseTranscript(raw);
     var built = buildLines(entries);
-    if (!built.length) { toast('전사문에서 발화를 찾지 못했습니다.'); return false; }
+    if (!built.length) { toast('옮긴 글에서 말을 찾지 못했습니다.'); return false; }
     state.lines = built.map(function (l) { return { id: ++state.seq, speaker: l.speaker, text: l.text }; });
     state.loadedRaw = String(raw || '').trim();
     return true;
@@ -1856,7 +1857,7 @@
     state.feedback = { input: '', speaker: '', fix: '' };
 
     $('#lineList').innerHTML = '';
-    $('#liveLines').innerHTML = '<p class="empty">아직 전사된 내용이 없습니다. 녹음을 시작하면 여기에 쌓입니다.</p>';
+    $('#liveLines').innerHTML = '<p class="empty">아직 옮긴 글이 없습니다. 녹음을 시작하면 여기에 쌓입니다.</p>';
     $('#liveCount').textContent = '0줄';
     $('#recClock').textContent = '00:00';
     $('#recState').textContent = '대기 중';
@@ -1881,7 +1882,7 @@
     setRecUi(false);
     $('#recNext').disabled = true;
     $('#fileNext').disabled = false;
-    $('#fileNextHint').textContent = '전사문이나 녹음 파일 중 하나는 있어야 합니다.';
+    $('#fileNextHint').textContent = '글자로 옮긴 글이나 녹음 파일 중 하나는 있어야 합니다.';
     showStep(1);
   }
 
@@ -1950,7 +1951,7 @@
       $('#sttPrivacy').hidden = !this.checked;
       if (!this.checked) {
         stopStt();
-        setSttNote('실시간 받아쓰기를 껐습니다. 녹음만 되고, 정지 후 전사문을 붙여넣거나 직접 입력할 수 있습니다.', false);
+        setSttNote('실시간 받아쓰기를 껐습니다. 녹음만 되고, 정지하면 기기 안에서 자동으로 글자로 옮깁니다.', false);
       } else if (state.sttBlocked) {
         setSttNote('받아쓰기가 이 브라우저에서 막혔습니다. 녹음은 계속됩니다.', true);
       } else {
@@ -1981,7 +1982,7 @@
       if (edited) {
         openModal({
           title: '다시 글자로 옮길까요?',
-          body: '지금 보고서에 직접 고쳤거나 담은 내용이 새 전사문으로 바뀝니다. 필요한 문장은 먼저 복사해 두세요.',
+          body: '지금 보고서에 직접 고쳤거나 담은 내용이 새로 옮긴 글로 바뀝니다. 필요한 문장은 먼저 복사해 두세요.',
           ok: '다시 옮기기',
           onOk: function () { closeModal(); autoTranscribe(b, { from: 'retry' }); }
         });
@@ -1992,7 +1993,7 @@
     $('#asrCancel').addEventListener('click', function () {
       ASR.cancel = true;
       ASR.token++;
-      asrSet('fail', '자동 글자 변환을 멈췄습니다.', 0, '녹음 파일은 그대로 있습니다. 다시 시도하거나 전사문을 붙여넣으세요.');
+      asrSet('fail', '자동 글자 변환을 멈췄습니다.', 0, '녹음 파일은 그대로 있습니다. 다시 시도하거나 직접 적어 넣으세요.');
       $('#asrRetry').hidden = false;
     });
     $('#asrModel').addEventListener('change', function () {

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>심방 사역보고서 — 시험판</title>
-<meta name="description" content="심방 대화를 브라우저 안에서만 정리해 '실제로 한 사역 / 상대가 말한 핵심 / 다음에 할 일' 세 칸 보고서로 만드는 시험판. 녹음 파일을 올리면 기기 안에서 무료 음성인식(Whisper)으로 자동 전사하고, 녹음·전사문은 서버로 보내지 않습니다.">
+<meta name="description" content="심방 대화를 브라우저 안에서만 정리해 '실제로 한 사역 / 상대가 말한 핵심 / 다음에 할 일' 세 칸 보고서로 만드는 시험판. 녹음 파일을 올리면 기기 안에서 무료 음성인식으로 자동 전사하고, 녹음과 글은 서버로 보내지 않습니다.">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#F7F4EE">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -25,11 +25,11 @@
   <div class="wrap top-inner">
     <div class="brand">
       <h1>심방 사역보고서</h1>
-      <p class="sub">심방 후 5분, 세 칸 보고서 · <b>녹음과 전사문은 이 브라우저 안에만</b></p>
+      <p class="sub">심방 후 5분, 세 칸 보고서 · <b>녹음과 글은 이 브라우저 안에만</b></p>
     </div>
     <div class="top-meta">
       <span class="badge">시험판 v0.5</span>
-      <span class="badge quiet">음성 전송 0 · 저장 0</span>
+      <span class="badge quiet">서버로 안 보냄 · 저장 안 함</span>
       <button class="badge install" id="installBtn" type="button" hidden>앱으로 설치</button>
     </div>
   </div>
@@ -59,8 +59,8 @@
         <span class="t-s">바로 녹음하며 받아쓰기</span>
       </button>
       <button class="tab" role="tab" aria-selected="false" data-panel="panel-file" id="tab-file">
-        <span class="t-t">파일 · 전사문</span>
-        <span class="t-s">음성메모 올리기, 전사 텍스트 붙여넣기</span>
+        <span class="t-t">파일 올리기</span>
+        <span class="t-s">음성메모를 올리면 자동으로 글로</span>
       </button>
       <button class="tab" role="tab" aria-selected="false" data-panel="panel-demo" id="tab-demo">
         <span class="t-t">가상 대화로 시험</span>
@@ -99,18 +99,18 @@
 
       <div class="live">
         <div class="sec-head">
-          <h3>실시간 전사</h3>
+          <h3>실시간 받아쓰기</h3>
           <span class="muted" id="liveCount">0줄</span>
         </div>
         <div id="liveLines" class="live-lines">
-          <p class="empty">아직 전사된 내용이 없습니다. 녹음을 시작하면 여기에 쌓입니다.</p>
+          <p class="empty">아직 옮긴 글이 없습니다. 녹음을 시작하면 여기에 쌓입니다.</p>
         </div>
         <p class="hint" id="liveInterim" aria-live="polite"></p>
       </div>
 
       <div class="actions">
         <button class="btn primary" id="recNext" type="button" disabled>화자 확인으로</button>
-        <p class="hint">정지하면 기기 안에서 자동으로 전사하고 세 칿 초안까지 만들는 중입니다. 녹음은 오디오 재생으로도 검수할 수 있습니다.</p>
+        <p class="hint">정지하면 기기 안에서 자동으로 글자로 옮기고 세 칸 보고서까지 만들어 줍니다. 녹음은 다시 재생해 확인할 수 있습니다.</p>
       </div>
     </div>
 
@@ -131,18 +131,18 @@
           <div id="audioPlayerWrap" hidden>
             <audio id="audioPlayer" controls preload="metadata"></audio>
           </div>
-          <p class="hint">파일을 올리면 곧바로 자동으로 글자로 옮기고, 이어서 세 칿 보고서까지 만듭니다.</p>
+          <p class="hint">파일을 올리면 곧바로 자동으로 글자로 옮기고, 이어서 세 칸 보고서까지 만듭니다.</p>
         </div>
 
         <div class="box">
           <div class="sec-head">
-            <h3>2. 전사문</h3>
+            <h3>2. 글자로 옮긴 글</h3>
             <label class="link-btn" for="txtInput">.txt 올리기
               <input type="file" id="txtInput" accept=".txt,text/plain">
             </label>
           </div>
           <textarea id="transcriptInput" class="transcript-input" rows="9" placeholder="자동으로 옮긴 글이 여기에 채워집니다.
-필요하면 직접 고치거나, 클로바노트 등에서 복사한 전사문을 붙여넣어도 됩니다.
+필요하면 직접 고치거나, 클로바노트 등에서 복사한 글을 붙여넣어도 됩니다.
 
 예)
 화자 1: 오늘은 함께 기도하고 말씀 나누려고 왔어요.
@@ -154,7 +154,7 @@
 
       <div class="actions">
         <button class="btn primary" id="fileNext" type="button">화자 확인으로</button>
-        <p class="hint" id="fileNextHint">전사문이나 녹음 파일 중 하나는 있어야 합니다.</p>
+        <p class="hint" id="fileNextHint">글자로 옮긴 글이나 녹음 파일 중 하나는 있어야 합니다.</p>
       </div>
     </div>
 
@@ -211,7 +211,7 @@
 
     <div class="privacy-strip">
       <b>이 앱이 하지 않는 일</b>
-      <span>내 음성·전사문 보내기</span><span>계정 로그인</span><span>브라우저에 저장하기</span><span>유료 AI 호출</span>
+      <span>내 음성 보내기</span><span>계정 로그인</span><span>브라우저에 저장하기</span><span>유료 AI 호출</span>
     </div>
 
     <details class="ai-box" id="aiBox">
@@ -240,7 +240,7 @@
     <div class="review-layout">
       <div class="review-main">
         <div class="sec-head">
-          <h3>전사된 발화</h3>
+          <h3>글자로 옮긴 말</h3>
           <span class="counts" id="speakerCounts">교역자 0 · 성도 0</span>
         </div>
 
@@ -253,7 +253,7 @@
         </div>
 
         <ul class="lines" id="lineList"></ul>
-        <p class="empty" id="lineEmpty" hidden>발화가 없습니다. 아래에서 직접 추가하거나, 이전 단계에서 전사문을 넣어 주세요.</p>
+        <p class="empty" id="lineEmpty" hidden>옮긴 말이 없습니다. 아래에서 직접 추가하거나, 이전 단계에서 글자를 넣어 주세요.</p>
 
         <div class="add-row">
           <div class="seg" role="group" aria-label="추가할 발화의 화자">
@@ -295,7 +295,7 @@
   <!-- ===================== STEP 3 ===================== -->
   <section class="step" id="step3" hidden>
     <div class="lead">
-      <h2>세 칸 보고서 <span class="engine-badge" id="engineBadge" title="현재 초안을 만든 엔진">로컬 한국어 엔진</span></h2>
+      <h2>세 칸 보고서 <span class="engine-badge" id="engineBadge" title="지금 초안을 만든 도구">기본 정리 도구</span></h2>
       <p id="engineNote">자동 초안입니다. 사실과 다른 부분은 그 자리에서 고치세요. 고친 내용이 그대로 복사됩니다.</p>
       <p class="lead-sub">화자가 섞였다면 <b>이전</b>을 눌러 교역자·성도를 바로잡은 뒤 다시 만들 수 있습니다.</p>
     </div>
@@ -390,7 +390,7 @@
     <div class="copy-bar">
       <label class="confirm">
         <input type="checkbox" id="reviewed">
-        <span>전사 내용과 초안을 검토했습니다</span>
+        <span>옮긴 글과 초안을 검토했습니다</span>
       </label>
       <p class="print-hint" id="printHint">PDF로 저장하려면 <b>PDF 저장 / 인쇄</b>를 누르고, 인쇄 창에서 대상을 <b>PDF로 저장</b>(아이폰은 ‘PDF로 내보내기’)으로 고르세요. A4 보고서 양식으로 저장됩니다.</p>
       <div class="copy-actions">
@@ -460,7 +460,7 @@
     <div class="danger-zone">
       <div>
         <h3>원자료 삭제</h3>
-        <p class="body-p small">녹음·오디오·전사문·세 칿 초안·복사본을 이 화면과 브라우저 메모리에서 바로 지웁니다. 저장된 사본은 없습니다.</p>
+        <p class="body-p small">녹음·오디오·옮긴 글·세 칸 초안·복사본을 이 화면과 브라우저 메모리에서 바로 지웁니다. 저장된 사본은 없습니다.</p>
       </div>
       <button class="btn danger big" id="wipeBtn" type="button">원자료 모두 삭제</button>
     </div>
@@ -478,7 +478,7 @@
       <li><b>화면 잠금</b> — 휴대폰 화면이 꺼지거나 다른 앱으로 전환하면 브라우저 녹음이 멈출 수 있습니다(iOS Safari·Android Chrome 공통, 기기·버전에 따라 다름). 긴 심방은 폰 기본 녹음기로 녹음한 뒤 파일로 올리는 쪽이 안정적입니다. 녹음 중에는 화면 잠금 방지를 요청하지만 모든 기기에서 보장되지는 않습니다.</li>
       <li><b>받아쓰기</b> — 실시간 받아쓰기는 화자를 구분하지 못하고, 아이폰 사파리 등 일부 브라우저는 지원하지 않습니다. 실시간 받아쓰기 없이 녹음만 해도, 정지하면 기기 안에서 자동으로 글자로 옮깁니다.</li>
       <li><b>화자 나누기</b> — 자동 추정은 문장 속 호칭·단어를 보는 규칙 기반이라 섞이는 부분이 있습니다. 보고서 위의 <b>이전</b>을 누르고 직접 바꾸는 것이 정확합니다.</li>
-      <li><b>자동 글자 변환</b> — 처음 한 번은 준비(내려받기)에 1~2분 걸리고, 긴 녹음은 글자로 옮기는 데 시간이 오래 걸립니다(10분 녹음에 10~20분 이상). 거의 실시간보다 느리다고 보면 됩니다. 너무 긴 녹음이나 기기 메모리 부족으로 실패하면, 녹음을 나눠 올리거나 클로바노트 등에서 받은 전사문을 붙여넣으면 됩니다.</li>
+      <li><b>자동 글자 변환</b> — 처음 한 번은 준비(내려받기)에 1~2분 걸리고, 긴 녹음은 글자로 옮기는 데 시간이 오래 걸립니다(10분 녹음에 10~20분 이상). 거의 실시간보다 느리다고 보면 됩니다. 너무 긴 녹음이나 기기 메모리 부족으로 실패하면, 녹음을 나눠 올리거나 클로바노트 등에서 받은 글을 붙여넣으면 됩니다.</li>
       <li><b>오프라인 설치</b> — 홈 화면에 추가하면 화면(HTML·CSS·JS·아이콘)만 기기에 캐시되어 오프라인에서도 열립니다. 녹음·전사·보고서는 캐시에 저장되지 않습니다.</li>
     </ul>
   </details>
@@ -497,7 +497,7 @@
 <div class="modal" id="modal" hidden>
   <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalBody">
     <h3 id="modalTitle">원자료를 모두 삭제할까요?</h3>
-    <p id="modalBody">녹음 파일·오디오 버퍼·전사문·세 칸 초안이 이 화면과 브라우저 메모리에서 즉시 사라집니다. 복사하지 않은 보고서는 되돌릴 수 없고, 저장된 사본은 없습니다.</p>
+    <p id="modalBody">녹음 파일·오디오·옮긴 글·세 칸 초안이 이 화면과 브라우저 메모리에서 즉시 사라집니다. 복사하지 않은 보고서는 되돌릴 수 없고, 저장된 사본은 없습니다.</p>
     <div class="modal-actions">
       <button class="btn" id="modalCancel" type="button">취소</button>
       <button class="btn danger" id="modalOk" type="button">모두 삭제</button>
