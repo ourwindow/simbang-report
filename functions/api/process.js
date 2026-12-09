@@ -148,7 +148,7 @@ async function handleTranscribe(env, form, body) {
     initial_prompt: '한국 교회 심방 대화입니다. 심방, 권면, 중보기도, 기도제목, 집사님, 권사님, 성도님, 목사님, 말씀, 은혜.'
   });
 
-  const text = String((out && out.text) || '').trim();
+  const text = cleanTranscript(String((out && out.text) || '').trim());
   return json({
     ok: true,
     action: 'transcribe',
@@ -164,7 +164,7 @@ async function handleTranscribe(env, form, body) {
 
 async function handleSummarize(env, form, body, DEBUG) {
   const raw = fieldOf(form, body, 'transcript');
-  const transcript = String(raw || '').replace(/\u0000/g, '').trim();
+  const transcript = cleanTranscript(String(raw || '').replace(/\u0000/g, '').trim());
   if (!transcript) return json({ ok: false, error: 'missing_transcript' }, 400);
   if (transcript.length > MAX_TRANSCRIPT_CHARS) {
     return json({ ok: false, error: 'transcript_too_long', hint: '전사문이 너무 깁니다. 나눠서 정리해 주세요.' }, 413);
@@ -287,7 +287,8 @@ const STYLE_SYSTEM =
   '- 예: "신방"→"심방", "건면"→"권면", "중복기도"→"중보기도", "집싸님"→"집사님", "마태복음 십일 장 이십팔 절"→"마태복음 11장 28절", "할렐루야 성가대"처럼 문맥에 맞는 말로 복원합니다.\n' +
   '- 문장이 중간에 끊기거나 말이 뒤섞인 곳은 전체 대화의 흐름을 보고 자연스러운 한 문장으로 이어 씁니다.\n' +
   '- 단, 원래 없던 사실·이름·수치·사건을 새로 만들어 넣지 않습니다. 문맥상 명확히 의도된 바를 복원하는 데까지만 합니다.\n' +
-  '- 확실하지 않은 고유명사는 그대로 두거나 "성도님"·"아드님"처럼 일반적인 호칭으로 씁니다.';
+  '- 확실하지 않은 고유명사는 그대로 두거나 "성도님"·"아드님"처럼 일반적인 호칭으로 씁니다.\n' +
+  '- 반드시 한글·숫자·기본 문장부호로만 작성하며, 한자(漢字)·일본어·기타 외국 문자나 깨진 기호()를 절대 출력하지 않습니다.';
 
 function splitSections(text, size) {
   const lines = text.split('\n');
@@ -436,7 +437,7 @@ async function runReportModel(env, messages, opts) {
     const input = {
       messages,
       max_tokens: optsSafe.max_tokens || 2048,
-      temperature: optsSafe.temperature == null ? 0.2 : optsSafe.temperature
+      temperature: optsSafe.temperature == null ? 0.1 : optsSafe.temperature
     };
     if (optsSafe.response_format) input.response_format = optsSafe.response_format;
     return env.AI.run(model, input);
@@ -545,10 +546,22 @@ function formalizeText(text) {
   return t;
 }
 
+/** 전사문·보고서에서 깨진 문자(\uFFFD), 한자/가나/외계어 토큰, Whisper 반복 환각을 정리한다. */
+function cleanTranscript(text) {
+  let t = String(text || '')
+    .replace(/\uFFFD+/g, '')
+    .replace(/[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]+/g, ' ')
+    .replace(/[\u0400-\u04FF\u0600-\u06FF\u0E00-\u0E7F]+/g, ' ')
+    .replace(/([가-힣]{2,12})(?:\s+\1){2,}/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+  return t;
+}
+
 function sanitizeReport(r) {
-  const s1 = formalizeText(r && r.s1);
-  const s2 = formalizeText(r && r.s2);
-  const s3 = formalizeText(r && r.s3);
+  const s1 = cleanTranscript(formalizeText(r && r.s1));
+  const s2 = cleanTranscript(formalizeText(r && r.s2));
+  const s3 = cleanTranscript(formalizeText(r && r.s3));
   return { s1, s2, s3, dialogue: r && typeof r.dialogue === 'string' ? r.dialogue : '' };
 }
 
