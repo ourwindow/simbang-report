@@ -549,28 +549,35 @@ function sanitizeReport(r) {
 function failure(err, action, debug) {
   const msg = String((err && (err.message || err)) || '');
   const code = errorCode(err);
+  const detail = {
+    code: code || null,
+    name: (err && err.name) || null,
+    message: msg.replace(/\s+/g, ' ').slice(0, 200),
+    status: (err && err.status) || null
+  };
 
   if (isQuota(err)) {
     return json({
       ok: false,
       error: 'quota_exceeded',
+      detail,
       hint: '오늘 무료 AI 사용량(10,000 뉴런)이 다 찼습니다. 자정(UTC) 이후에 다시 쓰거나, 전사문 직접 입력 / 기기 엔진을 이용해 주세요.'
     }, 429);
   }
   if (isCapacity(err)) {
-    return json({ ok: false, error: 'capacity', hint: '무료 AI가 잠시 붐빕니다. 잠시 뒤 다시 시도해 주세요.' }, 503);
+    return json({ ok: false, error: 'capacity', detail, hint: '무료 AI가 잠시 붐빕니다. 잠시 뒤 다시 시도해 주세요.' }, 503);
   }
   if (code === 3006) {
-    return json({ ok: false, error: 'too_large', hint: '보낸 내용이 너무 큽니다. 오디오 조각이나 전사문을 나눠 주세요.' }, 413);
+    return json({ ok: false, error: 'too_large', detail, hint: '보낸 내용이 너무 큽니다. 오디오 조각이나 전사문을 나눠 주세요.' }, 413);
   }
   if (code === 3007) {
-    return json({ ok: false, error: 'timeout', hint: 'AI 응답이 늦어 시간이 초과되었습니다. 다시 시도해 주세요.' }, 504);
+    return json({ ok: false, error: 'timeout', detail, hint: 'AI 응답이 늦어 시간이 초과되었습니다. 다시 시도해 주세요.' }, 504);
   }
   if (code === 5035 || code === 5016) {
-    return json({ ok: false, error: 'model_unavailable', hint: '이 모델을 쓸 수 없는 계정 상태입니다. Cloudflare 설정을 확인해 주세요.' }, 503);
+    return json({ ok: false, error: 'model_unavailable', detail, hint: '이 모델을 쓸 수 없는 계정 상태입니다. Cloudflare 설정을 확인해 주세요.' }, 503);
   }
   if (/unparsable|model_error/.test(msg)) {
-    const out = { ok: false, error: 'model_error', hint: 'AI가 보고서 형식을 맞추지 못했습니다. 다시 시도해 주세요.' };
+    const out = { ok: false, error: 'model_error', detail, hint: 'AI가 보고서 형식을 맞추지 못했습니다. 다시 시도해 주세요.' };
     if (debug && err.debugRaw) out.debug = err.debugRaw;
     return json(out, 502);
   }
@@ -578,6 +585,7 @@ function failure(err, action, debug) {
     ok: false,
     error: 'ai_error',
     action: action || undefined,
+    detail,
     hint: '무료 AI 호출이 실패했습니다. 잠시 뒤 다시 시도해 주세요.'
   }, 502);
 }

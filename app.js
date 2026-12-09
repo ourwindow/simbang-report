@@ -900,6 +900,13 @@
       });
   }
 
+  function errCodeLabel(e) {
+    if (!e) return '';
+    if (e.code) return String(e.code);
+    if (e.status) return 'http_' + e.status;
+    return '';
+  }
+
   function asrErrText(msg) {
     var s = String(msg || '');
     if (/멈췄|취소/.test(s)) return '자동 글자 변환을 멈췄습니다.';
@@ -909,6 +916,10 @@
     if (/불러오지 못했|network|fetch|internet|import|Failed to fetch/i.test(s)) return '글자 변환 도구를 내려받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.';
     if (/너무 짧/.test(s)) return '녹음이 너무 짧아 옮길 말이 없습니다.';
     if (/너무 길/.test(s)) return '녹음이 90분을 넘어 한 번에 처리하기 어렵습니다. 파일을 나눠 올려 주세요.';
+    if (/too_large|http_413|1102|resource limit/i.test(s)) return '파일이 너무 커서 처리를 마치지 못했습니다. 녹음을 10분 정도로 나눠 올려 주세요.';
+    if (/quota/i.test(s)) return '오늘 무료 AI 사용량이 다 찼습니다.';
+    if (/capacity/i.test(s)) return '무료 AI가 잠시 붐빕니다. 조금 뒤 다시 시도해 주세요.';
+    if (/network|timeout|http_5/i.test(s)) return '인터넷 연결이 불안정했습니다. 다시 시도해 주세요.';
     if (/말소리를 찾지 못/.test(s)) return '녹음에서 말소리를 찾지 못했습니다. 소리가 너무 작았다면 다시 녹음해 주세요.';
     return '자동 글자 변환을 마치지 못했습니다. 다시 시도하거나 2번 칸에 직접 적어 주세요.';
   }
@@ -920,7 +931,7 @@
    */
 
   var CLOUD_URL = './api/process';
-  var CLOUD_CHUNK_SEC = 90;                 // 90초 → 16kHz mono WAV 약 2.9MB, base64 약 3.8MB
+  var CLOUD_CHUNK_SEC = 60;                 // 60초 → 16kHz mono WAV 약 1.9MB, base64 약 2.6MB (요청 크기·CPU 한도 안전)
   var CLOUD_MAX_SEC = 5400;                 // 90분까지 허용
   var CLOUD = {
     state: 'unknown',   // unknown | on | off
@@ -1104,7 +1115,7 @@
     return cloudPost(fd, { timeout: 120000 });
   }
 
-  /* 90초씩 나눠 전사한다. 한 구간이 실패하면 1회 다시 시도하고, 그래도 실패하면 그 구간만 표시하고 계속한다. */
+  /* 60초씩 나눠 전사한다. 한 구간이 실패하면 1회 다시 시도하고, 그래도 실패하면 그 구간만 표시하고 계속한다. */
   async function cloudTranscribeAll(token) {
     var pcm = ASR.pcm16 || new Int16Array(0);
     if (!pcm.length) throw new Error('녹음이 너무 짧습니다');
@@ -1234,7 +1245,8 @@
           '오늘 무료 AI 사용량이 다 찼습니다. 아래 [전사문 직접 입력]으로 고쳐도 됩니다.');
         return { text: text, note: note.join(' '), quotaSummary: true, gaps: tr.gaps };
       }
-      note.push('무료 AI 정리에 실패해 기기 안 정리 도구로 초안을 만듭니다.');
+      var ec = errCodeLabel(e);
+      note.push('무료 AI 정리에 실패해 기기 안 정리 도구로 초안을 만듭니다.' + (ec ? ' (' + ec + ')' : ''));
       return { text: text, note: note.join(' '), gaps: tr.gaps };
     }
 
@@ -1329,7 +1341,8 @@
       var hint = '파일은 그대로 있습니다. [다시 글자로 옮기기]를 누르거나, 2번 칸(글자로 옮긴 글)에 직접 적어 주세요.';
       if (/메모리/.test(asrErrText(msg))) hint = '휴대폰 메모리가 부족했습니다. 파일을 나눠 올리거나 전사문을 붙여넣어 주세요.';
       if (/도구를 내려받지|불러오지 못했/.test(asrErrText(msg))) hint = '인터넷 연결을 확인한 뒤 [다시 글자로 옮기기]를 눌러 주세요.';
-      asrSet('fail', asrErrText(msg), 0, hint);
+      var code = String((msg || '') + ' ' + ((e && e.code) || '') + ' ' + ((e && e.status) || '')).trim();
+      asrSet('fail', asrErrText(code), 0, hint);
     }
 
     var decoded = fromPlayback
