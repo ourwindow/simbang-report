@@ -54,6 +54,8 @@ export async function onRequestGet() {
 export async function onRequestPost(context) {
   const env = context.env;
   let req = context.request;
+  let DEBUG = false;
+  try { DEBUG = new URL(req.url).searchParams.get('debug') === '1'; } catch (e) { }
 
   if (!env || !env.AI) {
     return json({ ok: false, error: 'ai_binding_missing', hint: 'Cloudflare Pages에 AI 바인딩(변수 이름 AI)을 연결해 주세요.' }, 503);
@@ -79,12 +81,12 @@ export async function onRequestPost(context) {
     }
 
     if (action === 'transcribe') return await handleTranscribe(env, form, body);
-    if (action === 'summarize') return await handleSummarize(env, form, body);
-    if (action === 'polish') return await handlePolish(env, form, body);
+    if (action === 'summarize') return await handleSummarize(env, form, body, DEBUG);
+    if (action === 'polish') return await handlePolish(env, form, body, DEBUG);
 
     return json({ ok: false, error: 'unknown_action', hint: 'action 은 transcribe / summarize / polish 중 하나입니다.' }, 400);
   } catch (err) {
-    return failure(err, action);
+    return failure(err, action, DEBUG);
   }
 }
 
@@ -160,7 +162,7 @@ async function handleTranscribe(env, form, body) {
 
 /* -------------------------------------------------------------- 2) 요약 */
 
-async function handleSummarize(env, form, body) {
+async function handleSummarize(env, form, body, DEBUG) {
   const raw = fieldOf(form, body, 'transcript');
   const transcript = String(raw || '').replace(/\u0000/g, '').trim();
   if (!transcript) return json({ ok: false, error: 'missing_transcript' }, 400);
@@ -198,7 +200,7 @@ async function handleSummarize(env, form, body) {
 
 /* 3) 윤문 — 사용자가 고친 문장의 사실은 그대로 두고 문체만 다듬는다. */
 
-async function handlePolish(env, form, body) {
+async function handlePolish(env, form, body, DEBUG) {
   let report = null;
   if (body && body.report && typeof body.report === 'object') report = body.report;
   if (!report && form) {
@@ -370,6 +372,7 @@ async function makeReport(env, facts, opts) {
 
   const err = new Error('model_output_unparsable');
   err.code3799 = 'model_error';
+  err.debugRaw = (responseText(first) + '\n---\n' + responseText(second)).slice(0, 1500);
   throw err;
 }
 
@@ -493,7 +496,7 @@ function sanitizeReport(r) {
 
 /* ------------------------------------------------------------------ 오류 */
 
-function failure(err, action) {
+function failure(err, action, debug) {
   const msg = String((err && (err.message || err)) || '');
   const code = errorCode(err);
 
@@ -517,7 +520,9 @@ function failure(err, action) {
     return json({ ok: false, error: 'model_unavailable', hint: '이 모델을 쓸 수 없는 계정 상태입니다. Cloudflare 설정을 확인해 주세요.' }, 503);
   }
   if (/unparsable|model_error/.test(msg)) {
-    return json({ ok: false, error: 'model_error', hint: 'AI가 보고서 형식을 맞추지 못했습니다. 다시 시도해 주세요.' }, 502);
+    const out = { ok: false, error: 'model_error', hint: 'AI가 보고서 형식을 맞추지 못했습니다. 다시 시도해 주세요.' };
+    if (debug && err.debugRaw) out.debug = err.debugRaw;
+    return json(out, 502);
   }
   return json({
     ok: false,
