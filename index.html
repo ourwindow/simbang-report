@@ -28,7 +28,7 @@
       <p class="sub">심방 후 5분, 세 칸 보고서 · <b>녹음과 글은 이 브라우저 안에만</b></p>
     </div>
     <div class="top-meta">
-      <span class="badge">시험판 v0.5</span>
+      <span class="badge">시험판 v0.6</span>
       <span class="badge quiet">서버로 안 보냄 · 저장 안 함</span>
       <button class="badge install" id="installBtn" type="button" hidden>앱으로 설치</button>
     </div>
@@ -97,6 +97,8 @@
         </div>
       </div>
 
+      <div id="recAsrSlot"></div>
+
       <div class="live">
         <div class="sec-head">
           <h3>실시간 받아쓰기</h3>
@@ -122,24 +124,64 @@
             <h3>1. 녹음 파일</h3>
             <span class="muted">.m4a .mp3 .wav</span>
           </div>
-          <label class="drop" id="audioDrop">
-            <input type="file" id="audioInput" accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg">
-            <span class="drop-t">음성메모 파일 올리기</span>
-            <span class="drop-s">폰의 음성메모·녹음기 파일을 그대로. 이 브라우저 안에서만 재생됩니다.</span>
-          </label>
+          <div class="drop" id="audioDrop">
+            <input type="file" id="audioInput" class="drop-input" aria-label="음성메모 파일 올리기"
+              accept="audio/*,audio/mp4,audio/x-m4a,audio/m4a,audio/aac,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/webm,audio/ogg,video/mp4,video/3gpp,.m4a,.m4b,.m4r,.mp4,.mp3,.wav,.wave,.aac,.ogg,.oga,.opus,.flac,.webm,.weba,.3gp,.amr,.caf,.aif,.aiff">
+            <span class="drop-t" id="dropTitle">음성메모 파일 올리기</span>
+            <span class="drop-s" id="dropSub">폰의 음성메모·녹음기 파일을 그대로. 이 브라우저 안에서만 재생됩니다.</span>
+          </div>
+          <p class="hint drop-fallback" id="dropFallback">여기를 눌러도 파일 창이 안 열리면 <button type="button" class="link-inline" id="audioPickBtn">파일 고르기</button>를 눌러 보세요.</p>
           <div id="audioMeta" class="file-meta" hidden></div>
           <div id="audioPlayerWrap" hidden>
             <audio id="audioPlayer" controls preload="metadata"></audio>
           </div>
           <p class="hint">파일을 올리면 곧바로 자동으로 글자로 옮기고, 이어서 세 칸 보고서까지 만듭니다.</p>
+          <div id="fileAsrSlot">
+        <!-- 자동 글자 변환 -->
+        <div class="asr" id="asrBox" hidden>
+          <div class="sec-head">
+            <h3>자동 글자 변환 <span class="asr-tag">이 기기 안에서 · 무료</span></h3>
+            <span class="asr-chip" id="asrChip">준비 중</span>
+          </div>
+          <div class="asr-bar" id="asrBar" role="progressbar" aria-labelledby="asrStatus" aria-valuemin="0" aria-valuemax="100"><i id="asrFill"></i></div>
+          <p class="asr-state" id="asrStatus" aria-live="polite">음성을 글자로 옮길 준비를 하고 있습니다.</p>
+          <p class="asr-elapsed" id="asrElapsed" aria-live="off"></p>
+          <p class="asr-note" id="asrNote"></p>
+          <div class="asr-foot">
+            <label class="asr-model">
+              <span>방식</span>
+              <select id="asrModel">
+                <option value="base">정확하게 (조금 느림)</option>
+                <option value="tiny">빠르게 (조금 덜 정확)</option>
+              </select>
+            </label>
+            <div class="asr-actions">
+              <button class="btn" id="asrPlayback" type="button" hidden>다시 들으며 옮기기</button>
+              <button class="btn" id="asrCancel" type="button" hidden>멈추기</button>
+              <button class="btn" id="asrRetry" type="button" hidden>다시 글자로 옮기기</button>
+              <button class="btn" id="asrManual" type="button" hidden>전사문 직접 입력</button>
+            </div>
+          </div>
+          <p class="asr-fine">음성과 글자는 이 기기 밖으로 절대 나가지 않습니다. 처음 한 번만 글자 변환 도구를 준비하고, 그 다음부터는 바로 시작합니다.</p>
+          <details class="asr-tech">
+            <summary>자세한 정보</summary>
+            <ul>
+              <li>브라우저 안에서 도는 무료 음성인식 모델(Whisper)을 씁니다. 유료 음성인식 서비스로 보내지 않습니다.</li>
+              <li>준비하는 파일은 ‘정확하게’ 약 77MB, ‘빠르게’ 약 41MB입니다. 한 번 받으면 브라우저에 남아 다음에는 바로 시작합니다.</li>
+              <li>가능하면 기기 그래픽 가속(WebGPU), 안 되면 CPU(WASM)로 실행합니다.</li>
+              <li>너무 긴 녹음은 기기 메모리 때문에 실패할 수 있습니다. 그때는 파일을 나눠 올리거나 전사문을 붙여넣으세요.</li>
+            </ul>
+          </details>
+        </div>
+          </div>
         </div>
 
         <div class="box">
           <div class="sec-head">
             <h3>2. 글자로 옮긴 글</h3>
-            <label class="link-btn" for="txtInput">.txt 올리기
-              <input type="file" id="txtInput" accept=".txt,text/plain">
-            </label>
+            <span class="link-btn">.txt 올리기
+              <input type="file" id="txtInput" class="link-input" aria-label="글자 파일(.txt) 올리기" accept=".txt,text/plain,text/*">
+            </span>
           </div>
           <textarea id="transcriptInput" class="transcript-input" rows="9" placeholder="자동으로 옮긴 글이 여기에 채워집니다.
 필요하면 직접 고치거나, 클로바노트 등에서 복사한 글을 붙여넣어도 됩니다.
@@ -173,41 +215,6 @@
         <button class="btn primary" id="demoLoad" type="button">가상 대화 불러오기</button>
       </div>
     </div>
-
-    <!-- 자동 글자 변환 -->
-    <div class="asr" id="asrBox" hidden>
-      <div class="sec-head">
-        <h3>자동 글자 변환 <span class="asr-tag">이 기기 안에서 · 무료</span></h3>
-        <span class="asr-chip" id="asrChip">준비 중</span>
-      </div>
-      <div class="asr-bar" id="asrBar" role="progressbar" aria-labelledby="asrStatus" aria-valuemin="0" aria-valuemax="100"><i id="asrFill"></i></div>
-      <p class="asr-state" id="asrStatus" aria-live="polite">음성을 글자로 옮길 준비를 하고 있습니다.</p>
-      <p class="asr-note" id="asrNote"></p>
-      <div class="asr-foot">
-        <label class="asr-model">
-          <span>방식</span>
-          <select id="asrModel">
-            <option value="base">정확하게 (조금 느림)</option>
-            <option value="tiny">빠르게 (조금 덜 정확)</option>
-          </select>
-        </label>
-        <div class="asr-actions">
-          <button class="btn" id="asrCancel" type="button" hidden>멈추기</button>
-          <button class="btn" id="asrRetry" type="button" hidden>다시 글자로 옮기기</button>
-        </div>
-      </div>
-      <p class="asr-fine">음성과 글자는 이 기기 밖으로 절대 나가지 않습니다. 처음 한 번만 글자 변환 도구를 준비하고, 그 다음부터는 바로 시작합니다.</p>
-      <details class="asr-tech">
-        <summary>자세한 정보</summary>
-        <ul>
-          <li>브라우저 안에서 도는 무료 음성인식 모델(Whisper)을 씁니다. 유료 음성인식 서비스로 보내지 않습니다.</li>
-          <li>준비하는 파일은 ‘정확하게’ 약 77MB, ‘빠르게’ 약 41MB입니다. 한 번 받으면 브라우저에 남아 다음에는 바로 시작합니다.</li>
-          <li>가능하면 기기 그래픽 가속(WebGPU), 안 되면 CPU(WASM)로 실행합니다.</li>
-          <li>너무 긴 녹음은 기기 메모리 때문에 실패할 수 있습니다. 그때는 파일을 나눠 올리거나 전사문을 붙여넣으세요.</li>
-        </ul>
-      </details>
-    </div>
-
 
     <div class="privacy-strip">
       <b>이 앱이 하지 않는 일</b>
@@ -479,6 +486,8 @@
       <li><b>받아쓰기</b> — 실시간 받아쓰기는 화자를 구분하지 못하고, 아이폰 사파리 등 일부 브라우저는 지원하지 않습니다. 실시간 받아쓰기 없이 녹음만 해도, 정지하면 기기 안에서 자동으로 글자로 옮깁니다.</li>
       <li><b>화자 나누기</b> — 자동 추정은 문장 속 호칭·단어를 보는 규칙 기반이라 섞이는 부분이 있습니다. 보고서 위의 <b>이전</b>을 누르고 직접 바꾸는 것이 정확합니다.</li>
       <li><b>자동 글자 변환</b> — 처음 한 번은 준비(내려받기)에 1~2분 걸리고, 긴 녹음은 글자로 옮기는 데 시간이 오래 걸립니다(10분 녹음에 10~20분 이상). 거의 실시간보다 느리다고 보면 됩니다. 너무 긴 녹음이나 기기 메모리 부족으로 실패하면, 녹음을 나눠 올리거나 클로바노트 등에서 받은 글을 붙여넣으면 됩니다.</li>
+      <li><b>아이폰에서 파일이 안 풀릴 때</b> — 아이폰 음성메모(m4a) 중에는 이 기기에서 소리를 바로 꺼내지 못하는 파일이 있습니다. 그때 화면에 나오는 <b>[다시 들으며 옮기기]</b>를 누르면 처음부터 다시 들으면서 글자로 옮깁니다(녹음 길이만큼 시간이 걸리고, 소리는 스피커로 나오지 않습니다).</li>
+      <li><b>아주 긴 녹음</b> — 15분이 넘는 녹음은 휴대폰에서 한 번에 옮기기 어려울 수 있습니다. 그때는 파일을 10분 안팎으로 나눠 올리거나, 2번 칸에 클로바노트 글을 붙여넣으세요.</li>
       <li><b>오프라인 설치</b> — 홈 화면에 추가하면 화면(HTML·CSS·JS·아이콘)만 기기에 캐시되어 오프라인에서도 열립니다. 녹음·전사·보고서는 캐시에 저장되지 않습니다.</li>
     </ul>
   </details>
@@ -489,7 +498,7 @@
       <li><b>안드로이드(Chrome)</b> — 오른쪽 위 ⋮ 메뉴 → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>. 상단의 <b>앱으로 설치</b> 버튼이 보이면 그것을 눌러도 됩니다.</li>
     </ul>
   </details>
-  <p class="fine">심방 사역보고서 시험판 v0.5 · 만든 목적: 심방 기록을 남기되 원자료를 오래 보관하지 않기 · <a href="https://github.com/ourwindow/simbang-report">소스</a></p>
+  <p class="fine">심방 사역보고서 시험판 v0.6 · 만든 목적: 심방 기록을 남기되 원자료를 오래 보관하지 않기 · <a href="https://github.com/ourwindow/simbang-report">소스</a></p>
 </footer>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

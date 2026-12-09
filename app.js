@@ -1,4 +1,4 @@
-/* 심방 사역보고서 시험판 v0.5
+/* 심방 사역보고서 시험판 v0.6
  * 모든 처리는 브라우저 메모리에서만. 서버 전송·localStorage/sessionStorage 저장 없음.
  * 오디오는 이 기기 안에서 무료 음성인식(Whisper)으로 글자로 옮긴다. 음성은 전송되지 않는다.
  */
@@ -61,6 +61,25 @@
     if (!bytes) return '';
     if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + 'KB';
     return (bytes / 1024 / 1024).toFixed(1) + 'MB';
+  }
+
+  var UA = navigator.userAgent || '';
+  var IS_IOS = /iPad|iPhone|iPod/.test(UA) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var IS_MOBILE = IS_IOS || /Android|Mobile/i.test(UA);
+
+  var AUDIO_EXT = /\.(m4a|m4b|m4r|mp4|mp3|wav|wave|aac|ogg|oga|opus|flac|webm|weba|3gp|amr|caf|aif|aiff)$/i;
+
+  /* 폰에서 올리는 파일은 종류 표시(MIME)가 비어 있거나 틀린 경우가 많다.
+     확실히 오디오가 아닌 것(사진·PDF 등)만 막고, 나머지는 그대로 시도한다. */
+  function clearlyNotAudio(f) {
+    var t = String((f && f.type) || '').toLowerCase();
+    if (/^image\//.test(t)) return true;
+    if (/^text\//.test(t)) return true;
+    if (/^application\/(pdf|zip|x-zip|msword|vnd\.|epub)/.test(t)) return true;
+    if (/^video\//.test(t) && !/^video\/(mp4|3gpp|quicktime)/.test(t)) return true;
+    if (!t && /\.(jpg|jpeg|png|gif|heic|pdf|txt|docx?|xlsx?|pptx?)$/i.test(String(f.name || ''))) return true;
+    return false;
   }
 
   function toast(msg) {
@@ -256,11 +275,42 @@
 
   function pickMime() {
     if (!window.MediaRecorder) return '';
-    var cands = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/aac', 'audio/ogg'];
+    // 아이폰 사파리는 mp4(aac)로만 녹음한다. 되는 형식을 먼저 고른다.
+    var cands = IS_IOS
+      ? ['audio/mp4', 'audio/mp4;codecs=mp4a.40.2', 'audio/aac', 'audio/webm;codecs=opus', 'audio/webm']
+      : ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/aac', 'audio/ogg'];
     for (var i = 0; i < cands.length; i++) {
-      if (MediaRecorder.isTypeSupported(cands[i])) return cands[i];
+      try { if (MediaRecorder.isTypeSupported(cands[i])) return cands[i]; } catch (e) {}
     }
     return '';
+  }
+
+  function stopStream() {
+    if (!state.stream) return;
+    try { state.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+    state.stream = null;
+  }
+
+  /* 녹음이 끝난 직후, 결과가 나오기 전에 무엇을 하는 중인지 크게 보여 준다. */
+  function showRecPending() {
+    asrMount('#recAsrSlot');
+    asrShow(true);
+    asrSet('load', '녹음을 정리하고 있습니다. 이어서 글자로 옮기고 보고서까지 만듭니다.', null,
+      '이 화면을 닫지 말고 잠시만 기다려 주세요.');
+    try { $('#asrBox').scrollIntoView({ block: 'center' }); } catch (e) {}
+    $('#asrRetry').hidden = true;
+    $('#asrPlayback').hidden = true;
+    $('#asrManual').hidden = true;
+    $('#asrCancel').hidden = true;
+  }
+
+  function showRecFailure(title, body) {
+    asrMount('#recAsrSlot');
+    asrShow(true);
+    asrSet('fail', title, 0, body);
+    $('#asrRetry').hidden = false;
+    $('#asrManual').hidden = false;
+    try { $('#asrBox').scrollIntoView({ block: 'center' }); } catch (e) {}
   }
 
   function setRecUi(on) {
@@ -302,7 +352,11 @@
         if (ev.data && ev.data.size) state.chunks.push(ev.data);
       };
       state.recorder.onstop = finishRecording;
-      state.recorder.start(1000);
+      state.recorder.onerror = function (ev) {
+        var e = (ev && (ev.error || ev.name)) || null;
+        setSttNote('녹음 중 오류가 났습니다: ' + errText(e), true);
+      };
+      try { state.recorder.start(1000); } catch (e) { state.recorder.start(); }
 
       state.recording = true;
       state.recStart = Date.now();
@@ -322,6 +376,7 @@
       $('#recBtn').disabled = false;
       setSttNote('녹음을 시작할 수 없습니다: ' + errText(e), true);
       setRecUi(false);
+      showRecFailure('녹음을 시작할 수 없습니다.', errText(e) + ' 아이폰은 설정 > Safari > 마이크에서 허용해야 합니다. 아니면 휴대폰 기본 녹음기로 녹음해 [파일 올리기]로 올려 주세요.');
     });
   }
 
@@ -334,27 +389,44 @@
     stopStt();
     stopMeter();
     releaseLock();
-    if (state.stream) {
-      state.stream.getTracks().forEach(function (t) { t.stop(); });
-      state.stream = null;
-    }
-    try { state.recorder.stop(); } catch (e) {}
+    var rec = state.recorder;
+    // 사파리에서는 마이크(트랙)를 먼저 끊으면 빈 녹음 파일이 만들어진다.
+    // 반드시 녹음기를 먼저 멈추고, 마이크는 조금 뒤에 정리한다.
+    try { if (rec.state === 'recording' && rec.requestData) rec.requestData(); } catch (e) {}
+    try { rec.stop(); } catch (e) {}
     setRecUi(false);
+    if (!(opts && opts.discard)) showRecPending();
+    // 녹음이 끝나지 않고 멈춰 버리는 경우(아이폰) 대비: 4초 뒤에도 결과가 없으면 알린다.
+    clearTimeout(stopRecording._guard);
+    stopRecording._guard = setTimeout(function () {
+      if (state.recorder) {
+        state.recorder = null;
+        setSttNote('녹음 파일을 만들지 못했습니다. 휴대폰 기본 녹음기로 녹음한 뒤 [파일 올리기]로 올려 주세요.', true);
+        showRecFailure('녹음 파일을 만들지 못했습니다.',
+          '마이크를 다른 앱이 쓰고 있었거나 잠시 끊겼을 수 있습니다. 다시 녹음하거나, 휴대폰 기본 녹음기(.m4a)로 녹음해 아래 [파일 올리기]로 올려 주세요.');
+      }
+    }, 4000);
   }
 
   function finishRecording() {
+    clearTimeout(stopRecording._guard);
     var mime = (state.recorder && state.recorder.mimeType) || 'audio/webm';
     var chunks = state.chunks.slice();
     state.chunks = [];
     state.recorder = null;
+    stopStream();                       // 녹음이 끝난 뒤에 마이크를 정리한다
     if (state.discard) { state.discard = false; return; }
     if (!chunks.length) {
       setSttNote('녹음된 소리가 없습니다. 마이크를 확인하고 다시 시도하세요.', true);
+      showRecFailure('녹음된 소리가 없습니다.',
+        '마이크가 다른 앱에 잡혀 있었거나 권한이 막혔을 수 있습니다. 다시 녹음하거나, 휴대폰 기본 녹음기(.m4a)로 녹음해 아래 [파일 올리기]로 올려 주세요.');
       return;
     }
     var blob = new Blob(chunks, { type: mime });
     var url = URL.createObjectURL(blob);
-    setAudio({ url: url, blob: blob, name: '녹음 ' + todayVal() + '.' + (mime.indexOf('mp4') >= 0 ? 'm4a' : 'webm'), size: blob.size, mime: mime });
+    var ext = (mime.indexOf('mp4') >= 0 || mime.indexOf('aac') >= 0) ? 'm4a' : 'webm';
+    if (!mime) ext = 'm4a';
+    setAudio({ url: url, blob: blob, name: '녹음 ' + todayVal() + '.' + ext, size: blob.size, mime: mime });
     $('#recClock').textContent = fmtClock(Date.now() - state.recStart);
     renderLive();
     if (state.lines.length) {
@@ -376,7 +448,10 @@
     p1.src = audio.url;
     p2.src = audio.url;
     $('#audioPlayerWrap').hidden = false;
-    $('#audioDrop').hidden = true;
+    $('#audioDrop').hidden = false;
+    if ($('#dropTitle')) $('#dropTitle').textContent = '다른 파일로 바꾸기';
+    if ($('#dropSub')) $('#dropSub').textContent = '지금 올린 파일로 진행합니다. 바꾸려면 여기를 누르세요.';
+    if ($('#dropFallback')) $('#dropFallback').hidden = true;
     var meta = $('#audioMeta');
     meta.hidden = false;
     meta.textContent = audio.name + (audio.size ? ' · ' + fmtSize(audio.size) : '') + ' · 이 브라우저 메모리에만 있음';
@@ -399,6 +474,9 @@
     });
     $('#audioPlayerWrap').hidden = true;
     $('#audioDrop').hidden = false;
+    if ($('#dropTitle')) $('#dropTitle').textContent = '음성메모 파일 올리기';
+    if ($('#dropSub')) $('#dropSub').textContent = '폰의 음성메모·녹음기 파일을 그대로. 이 브라우저 안에서만 재생됩니다.';
+    if ($('#dropFallback')) $('#dropFallback').hidden = false;
     $('#audioMeta').hidden = true;
     $('#audioReview').hidden = true;
     $('#audioInput').value = '';
@@ -421,12 +499,19 @@
     blob: null,
     busy: false,
     cancel: false,
+    stage: '',
+    beat: 0,
+    clock: 0,
+    watch: 0,
+    t0: 0,
     token: 0,
     audio: null,
     duration: 0,
     dl: {},
     chunkDone: 0,
-    chunkTotal: 1
+    chunkTotal: 1,
+    batchTotal: 1,
+    batchIndex: 0
   };
 
   function asrShow(on) {
@@ -434,10 +519,62 @@
     if (box) box.hidden = !on;
   }
 
+  /* 진행 박스는 파일을 올린 자리 바로 밑에 붙는다. 녹음으로 옮길 때는 녹음 카드 밑으로 옮긴다. */
+  function asrMount(where) {
+    var box = $('#asrBox');
+    var slot = $(where);
+    if (!box || !slot) return;
+    if (box.parentNode !== slot) slot.appendChild(box);
+  }
+
+  function startElapsed() {
+    stopElapsed();
+    ASR.t0 = Date.now();
+    ASR.clock = setInterval(function () {
+      var el = $('#asrElapsed');
+      if (!el) return;
+      var s = Math.floor((Date.now() - ASR.t0) / 1000);
+      if (s < 3) { el.textContent = ''; return; }
+      var m = Math.floor(s / 60), r = s % 60;
+      el.textContent = '걸린 시간 ' + (m ? m + '분 ' : '') + r + '초' +
+        (s >= 30 ? ' · 휴대폰에서는 시간이 걸릴 수 있습니다. 화면을 닫지 마세요.' : '');
+    }, 1000);
+  }
+
+  function stopElapsed() {
+    if (ASR.clock) { clearInterval(ASR.clock); ASR.clock = 0; }
+  }
+
+  /* 진행이 오래 멈춰 있으면(내려받기 정지 등) 조용히 끝나지 않게 알린다. */
+  function startStallWatch(token) {
+    stopStallWatch();
+    ASR.beat = Date.now();
+    ASR.watch = setInterval(function () {
+      if (!ASR.busy || ASR.cancel || token !== ASR.token) { stopStallWatch(); return; }
+      var idle = Date.now() - (ASR.beat || Date.now());
+      if (idle < 120000) return;
+      ASR.beat = Date.now();
+      var nt = $('#asrNote');
+      if (!nt) return;
+      var hint = '진행이 멈춘 것 같으면 [멈추기]를 누른 뒤 [다시 글자로 옮기기]를 눌러 주세요.';
+      if (ASR.stage === 'load') {
+        hint = '글자 변환 도구를 내려받는 중입니다. 와이파이를 확인하고, 계속 안 되면 [멈추기] 뒤 다시 시도해 주세요.';
+      }
+      nt.textContent = hint;
+      $('#asrRetry').hidden = false;
+      $('#asrManual').hidden = false;
+    }, 5000);
+  }
+  function stopStallWatch() {
+    if (ASR.watch) { clearInterval(ASR.watch); ASR.watch = 0; }
+  }
+
   function asrSet(mode, msg, pct, note) {
     var chip = $('#asrChip'), st = $('#asrStatus'), bar = $('#asrBar'), fill = $('#asrFill'), nt = $('#asrNote'), box = $('#asrBox');
     if (!chip || !st) return;
     var labels = { idle: '대기', load: '준비 중', run: '옮기는 중', fix: '다듬는 중', done: '완료', fail: '멈춤' };
+    ASR.stage = mode;
+    ASR.beat = Date.now();
     chip.className = 'asr-chip' +
       (mode === 'done' ? ' ok' : mode === 'fail' ? ' fail' : (mode === 'load' || mode === 'run' || mode === 'fix') ? ' run' : '');
     chip.textContent = labels[mode] || '진행';
@@ -468,30 +605,144 @@
     return out;
   }
 
-  function decodeAudioBlob(blob) {
-    return blob.arrayBuffer().then(function (buf) {
-      var Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-      if (!Ctx) throw new Error('오디오를 읽지 못했습니다');
-      var ctx = new Ctx(1, 16000, 16000);
-      return new Promise(function (resolve, reject) {
-        var done = false;
-        var ok = function (ab) { if (!done) { done = true; resolve(ab); } };
-        var fail = function () { if (!done) { done = true; reject(new Error('오디오를 읽지 못했습니다')); } };
-        var ret;
-        try { ret = ctx.decodeAudioData(buf.slice(0), ok, fail); } catch (e) { fail(); return; }
-        if (ret && typeof ret.then === 'function') ret.then(ok, fail);
-      });
-    }).then(function (ab) {
-      var ch0 = ab.getChannelData(0);
-      var data = ch0;
-      if (ab.numberOfChannels > 1) {
-        var ch1 = ab.getChannelData(1);
-        var mix = new Float32Array(ch0.length);
-        for (var i = 0; i < ch0.length; i++) mix[i] = (ch0[i] + ch1[i]) / 2;
-        data = mix;
+  function decodeCtx(sr) {
+    var C = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!C) return null;
+    try { return new C(1, sr, sr); } catch (e) { }
+    try { return new C(1, 1, 44100); } catch (e) { }
+    return null;
+  }
+
+  /* 아이폰 사파리의 알려진 문제: .m4a 파일의 브랜드가 'mp4'가 아니면
+     decodeAudioData가 오류를 내고 소리를 읽지 못한다(iOS 27.2에서 수정됨).
+     아이폰 음성메모는 이 경우에 해당하므로, 브랜드만 mp42로 바꿔 한 번 더 시도한다. */
+  function patchMp4Brand(buf) {
+    try {
+      var b = new Uint8Array(buf);
+      if (b.length < 16) return null;
+      if (String.fromCharCode(b[4], b[5], b[6], b[7]) !== 'ftyp') return null;
+      var major = String.fromCharCode(b[8], b[9], b[10], b[11]);
+      if (major === 'mp42' || major === 'isom') return null;
+      var copy = new Uint8Array(b);      // 원본은 건드리지 않는다
+      copy[8] = 0x6d; copy[9] = 0x70; copy[10] = 0x34; copy[11] = 0x32; // 'mp42'
+      return copy.buffer;
+    } catch (e) { return null; }
+  }
+
+  function tryDecode(ctx, buf) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var ok = function (ab) {
+        if (done || !ab || !ab.numberOfChannels) return;
+        done = true; resolve(ab);
+      };
+      var fail = function () { if (!done) { done = true; resolve(null); } };
+      var ret;
+      try { ret = ctx.decodeAudioData(buf.slice(0), ok, fail); } catch (e) { fail(); return; }
+      if (ret && typeof ret.then === 'function') ret.then(ok, fail);
+      setTimeout(fail, 90000);           // 아이폰에서 응답 없이 멈추는 경우 대비
+    });
+  }
+
+  async function decodeAudioBlob(blob) {
+    var buf = await blob.arrayBuffer();
+    var variants = [buf];
+    var patched = patchMp4Brand(buf);
+    if (patched) variants.push(patched);
+    // 16kHz로 바로 풀면 메모리를 적게 쓴다. 안 되면 원래 음질(44.1kHz)로 다시 시도.
+    var rates = [16000, 44100];
+    for (var vi = 0; vi < variants.length; vi++) {
+      for (var ri = 0; ri < rates.length; ri++) {
+        var ctx = decodeCtx(rates[ri]);
+        if (!ctx) continue;
+        var ab = await tryDecode(ctx, variants[vi]);
+        if (!ab) continue;
+        var data = ab.getChannelData(0);
+        if (ab.numberOfChannels > 1) {
+          // 새 배열을 만들지 않고 그 자리에서 섞는다(휴대폰 메모리 절약).
+          var ch1 = ab.getChannelData(1);
+          for (var i = 0; i < data.length; i++) data[i] = (data[i] + ch1[i]) / 2;
+        }
+        data = resampleTo16k(data, ab.sampleRate);
+        return { data: data, duration: ab.duration || (data.length / 16000) };
       }
-      data = resampleTo16k(data, ab.sampleRate);
-      return { data: data, duration: ab.duration || (data.length / 16000) };
+    }
+    var err = new Error('오디오를 읽지 못했습니다');
+    err.decodeFailed = true;
+    throw err;
+  }
+
+  /* 마지막 수단: 이 기기에서 파일을 실제로 재생하면서 소리를 하나하나 받아 적는다.
+     decodeAudioData가 실패하는 파일도 <audio>로는 재생되므로 아이폰에서 길을 열어 준다.
+     (녹음 길이만큼 시간이 걸린다. 소리는 스피커로 나가지 않는다.) */
+  function capturePcmFromPlayback(blob, token, onTick) {
+    return new Promise(function (resolve, reject) {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) { reject(new Error('오디오를 읽지 못했습니다')); return; }
+      var el = document.createElement('audio');
+      var url = URL.createObjectURL(blob);
+      var ctx = null;
+      try { ctx = new Ctx({ sampleRate: 16000 }); } catch (e) { }
+      if (!ctx) { try { ctx = new Ctx(); } catch (e) { URL.revokeObjectURL(url); reject(new Error('오디오를 읽지 못했습니다')); return; } }
+      el.preload = 'auto';
+      el.src = url;
+
+      var parts = [], frames = 0, finished = false, srcNode = null, proc = null, sink = null;
+
+      function cleanup() {
+        try { el.pause(); } catch (e) {}
+        el.removeAttribute('src');
+        try { el.load(); } catch (e) {}
+        try { if (proc && proc.onaudioprocess) proc.onaudioprocess = null; } catch (e) {}
+        try { if (srcNode) srcNode.disconnect(); } catch (e) {}
+        try { if (proc) proc.disconnect(); } catch (e) {}
+        try { if (sink) sink.disconnect(); } catch (e) {}
+        try { ctx.close(); } catch (e) {}
+        URL.revokeObjectURL(url);
+      }
+
+      function stop(err) {
+        if (finished) return;
+        finished = true;
+        var rate = ctx.sampleRate || 16000;
+        var data = null;
+        if (!err && frames) {
+          data = new Float32Array(frames);
+          var o = 0;
+          for (var i = 0; i < parts.length; i++) { data.set(parts[i], o); o += parts[i].length; }
+          data = resampleTo16k(data, rate);
+        }
+        cleanup();
+        if (err || !data) { reject(err || new Error('말소리를 찾지 못했습니다')); return; }
+        resolve({ data: data, duration: data.length / 16000 });
+      }
+
+      try {
+        srcNode = ctx.createMediaElementSource(el);
+        proc = ctx.createScriptProcessor(4096, 1, 1);
+        sink = ctx.createGain();
+        sink.gain.value = 0;            // 스피커로는 들리지 않게
+        srcNode.connect(proc);
+        proc.connect(sink);
+        sink.connect(ctx.destination);
+      } catch (e) {
+        stop(new Error('오디오를 읽지 못했습니다'));
+        return;
+      }
+
+      proc.onaudioprocess = function (ev) {
+        if (ASR.cancel || token !== ASR.token) { stop(new Error('멈췄습니다')); return; }
+        if (finished) return;
+        var d = ev.inputBuffer.getChannelData(0);
+        parts.push(new Float32Array(d));
+        frames += d.length;
+        if (onTick) onTick(frames / (ctx.sampleRate || 16000), el.duration || 0);
+      };
+      el.addEventListener('ended', function () { stop(null); });
+      el.addEventListener('error', function () { stop(new Error('오디오를 읽지 못했습니다')); });
+      if (ctx.state === 'suspended' && ctx.resume) { try { ctx.resume().catch(function () {}); } catch (e) {} }
+      var p = el.play();
+      if (p && p.catch) p.catch(function () { stop(new Error('이 파일은 이 브라우저에서 재생되지 않습니다')); });
     });
   }
 
@@ -501,7 +752,13 @@
       ASR.libPromise = import(ASR_CDN + '/dist/transformers.min.js').then(function (mod) {
         mod.env.allowLocalModels = false;
         mod.env.useBrowserCache = true;
-        try { mod.env.backends.onnx.wasm.wasmPaths = ASR_CDN + '/dist/'; } catch (e) {}
+        try {
+          var w = mod.env.backends.onnx.wasm;
+          w.wasmPaths = ASR_CDN + '/dist/';
+          // 여러 스레드로 돌리는 계산은 아이폰 사파리에서 소리 없이 멈추는 일이 있다.
+          // 어느 기기에서든 한 줄로 고정해 두면 느리지만 반드시 끝난다.
+          w.numThreads = 1;
+        } catch (e) {}
         ASR.lib = mod;
         return mod;
       }, function () {
@@ -543,10 +800,52 @@
 
   function asrRunProgress() {
     if (!ASR.busy || ASR.cancel) return;
-    var total = Math.max(1, ASR.chunkTotal);
-    var frac = Math.min(1, ASR.chunkDone / total);
-    asrSet('run', '음성을 듣고 글자로 옮기고 있습니다 — ' + Math.round(frac * 100) + '%', 30 + frac * 66,
+    var bt = Math.max(1, ASR.batchTotal || 1);
+    var within = Math.min(1, (ASR.chunkDone || 0) / Math.max(1, ASR.chunkTotal || 1));
+    var frac = Math.min(1, ((ASR.batchIndex || 0) + within) / bt);
+    var msg = '음성을 듣고 글자로 옮기고 있습니다 — ' + Math.round(frac * 100) + '%';
+    if (bt > 1) msg += ' (' + Math.min(bt, (ASR.batchIndex || 0) + 1) + '/' + bt + '구간)';
+    asrSet('run', msg, 30 + frac * 66,
       ASR.duration > 600 ? '녹음이 길어 시간이 걸립니다. 이 화면을 닫지 말고 기다려 주세요.' : '잠시만 기다리면 세 칸 보고서까지 만들어 집니다.');
+  }
+
+  /* 긴 녹음은 60초씩 나눠 옮긴다. 한 번에 다 넣으면 휴대폰 메모리가 버티지 못해
+     중간에 계산이 끊긴다(19분 파일에서 실제로 실패). 나눠 넣으면 진행률도 정확하다. */
+  function transcribeInBatches(pipe, token) {
+    var SR = 16000, WIN = 60 * SR, HOP = 59 * SR;
+    var audio = ASR.audio || new Float32Array(0);
+    var total = Math.max(1, Math.ceil(Math.max(1, audio.length) / HOP));
+    ASR.batchTotal = total;
+    ASR.batchIndex = 0;
+    var parts = [];
+    var i = 0;
+    function step() {
+      if (token !== ASR.token || ASR.cancel) return Promise.reject(new Error('멈췄습니다'));
+      if (i >= total) return Promise.resolve(parts.join(' ').trim());
+      ASR.batchIndex = i;
+      ASR.chunkDone = 0;
+      ASR.chunkTotal = 2;
+      var start = i * HOP;
+      var seg = audio.subarray(start, Math.min(audio.length, start + WIN));
+      var piece = new Float32Array(seg.length);
+      piece.set(seg);
+      asrRunProgress();
+      return pipe(piece, {
+        language: 'korean',
+        task: 'transcribe',
+        chunk_length_s: 30,
+        stride_length_s: 5,
+        no_repeat_ngram_size: 4
+      }).then(function (out) {
+        var t = String((out && out.text) || '').trim();
+        if (t) parts.push(t);
+        i++;
+        ASR.batchIndex = i;
+        asrRunProgress();
+        return step();
+      });
+    }
+    return step();
   }
 
   function chunkTotalFor(len, sr) {
@@ -589,7 +888,7 @@
         }
         ASR.pipe = pipe;
         ASR.pipeKey = id;
-        asrHookChunks(pipe);
+        // asrHookChunks(pipe);  // 진행률은 구간 단위로 보여 준다
         return pipe;
       } catch (e) {
         lastErr = e;
@@ -614,7 +913,15 @@
     if (!t) return true;
     var plain = t.replace(/[\s.,!?~·…"'“”‘’()\[\]]/g, '');
     if (!plain) return true;
-    return ASR_NOISE.some(function (re) { return re.test(t); });
+    // 긴 전사문은 일부 구간에 '시청해 주셔서 감사합니다' 같은 문구가 섞여도
+    // 통째로 잡음이라 버리지 않는다. (짧은 잡음 녹음만 걸러 낸다)
+    var sents = t.split(/[.!?…]+|\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    if (!sents.length) sents = [t];
+    var noisy = sents.filter(function (one) {
+      return ASR_NOISE.some(function (re) { return re.test(one); });
+    }).length;
+    if (sents.length >= 3) return noisy / sents.length > 0.7;
+    return noisy === sents.length && plain.length < 60;
   }
 
   /* 교회·심방 단어 바로잡기: 경량 음성인식이 자주 틀리는 말만 손본다. */
@@ -713,13 +1020,14 @@
   function asrErrText(msg) {
     var s = String(msg || '');
     if (/멈췄|취소/.test(s)) return '자동 글자 변환을 멈췄습니다.';
-    if (/읽지 못했/.test(s)) return '이 파일은 소리를 읽지 못했습니다. 폰 음성메모(m4a)·mp3·wav 파일인지 확인해 주세요.';
-    if (/메모리|memory|allocation/i.test(s)) return '기기 메모리가 부족해 글자 변환을 마치지 못했습니다. 녹음을 나눠 올리거나 아래 2번 칸에 직접 적어 주세요.';
-    if (/불러오지 못했|network|fetch|internet|import/i.test(s)) return '글자 변환 도구를 내려받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.';
+    if (/재생되지 않/.test(s)) return '이 기기에서는 이 파일을 재생하지 못합니다. 폰 음성메모(m4a)·mp3·wav 파일인지 확인해 주세요.';
+    if (/읽지 못했/.test(s)) return '이 파일의 소리를 읽지 못했습니다. 폰 음성메모(m4a)·mp3·wav 파일인지 확인해 주세요.';
+    if (/메모리|memory|allocation|out of/i.test(s)) return '기기 메모리가 부족해 글자 변환을 마치지 못했습니다. 녹음을 나눠 올리거나 2번 칸에 직접 적어 주세요.';
+    if (/불러오지 못했|network|fetch|internet|import|Failed to fetch/i.test(s)) return '글자 변환 도구를 내려받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.';
     if (/너무 짧/.test(s)) return '녹음이 너무 짧아 옮길 말이 없습니다.';
     if (/너무 길/.test(s)) return '녹음이 60분을 넘어 이 기기에서 한 번에 처리하기 어렵습니다. 파일을 나눠 올려 주세요.';
     if (/말소리를 찾지 못/.test(s)) return '녹음에서 말소리를 찾지 못했습니다. 소리가 너무 작았다면 다시 녹음해 주세요.';
-    return '자동 글자 변환을 마치지 못했습니다. 다시 시도하거나 아래 2번 칸에 직접 적어 주세요.';
+    return '자동 글자 변환을 마치지 못했습니다. 다시 시도하거나 2번 칸에 직접 적어 주세요.';
   }
 
   function autoTranscribe(blob, opts) {
@@ -727,54 +1035,80 @@
     if (ASR.busy) {
       ASR.cancel = true;
       ASR.token++;
+      stopElapsed();
+      stopStallWatch();
       setTimeout(function () { autoTranscribe(blob, opts); }, 500);
       return Promise.resolve();
     }
     var fromRecord = !!(opts && opts.from === 'record');
+    var fromPlayback = !!(opts && opts.from === 'playback');
     ASR.busy = true;
     ASR.cancel = false;
+    ASR.stage = 'decode';
     ASR.blob = blob;
     ASR.chunkDone = 0;
     ASR.chunkTotal = 1;
     var token = ++ASR.token;
 
+    // 진행 박스는 파일을 올린 자리 바로 밑(녹음이면 녹음 카드 밑)으로 옮겨 붙인다.
+    asrMount(fromRecord ? '#recAsrSlot' : '#fileAsrSlot');
     asrShow(true);
+    // 진행 박스가 화면 밖에 있으면 사용자는 아무 일도 안 일어난 줄 안다. 바로 보이게 끌어온다.
+    try { $('#asrBox').scrollIntoView({ block: 'center', behavior: 'auto' }); } catch (e) {}
     $('#asrRetry').hidden = true;
+    $('#asrPlayback').hidden = true;
+    $('#asrManual').hidden = true;
     $('#asrCancel').hidden = false;
     $('#asrModel').disabled = true;
-    asrSet('load', (fromRecord ? '녹음을' : '올린 파일을') + ' 글자로 옮길 준비를 하고 있습니다.', null, '');
+    startElapsed();
+    startStallWatch(token);
+    asrSet('load', fromPlayback
+      ? '파일을 처음부터 다시 들으면서 글자로 옮길 준비를 하고 있습니다.'
+      : (fromRecord ? '녹음을' : '올린 파일을') + ' 글자로 옮길 준비를 하고 있습니다.', null,
+      fromPlayback ? '녹음 길이만큼 시간이 걸립니다. 소리는 스피커로 나오지 않습니다.' : '');
 
     function fail(msg) {
-      asrSet('fail', asrErrText(msg), 0, '녹음 파일은 그대로 있습니다. ‘다시 글자로 옮기기’를 누르거나, 아래 2번 칸에 직접 적어 주세요.');
+      $('#asrPlayback').hidden = true;
       $('#asrRetry').hidden = false;
+      $('#asrManual').hidden = false;
+      var hint = '파일은 그대로 있습니다. [다시 글자로 옮기기]를 누르거나, 2번 칸(글자로 옮긴 글)에 직접 적어 주세요.';
+      if (/메모리/.test(asrErrText(msg))) hint = '휴대폰 메모리가 부족했습니다. 방식에서 [빠르게]를 골라 다시 시도하거나, 파일을 나눠 올려 주세요.';
+      if (/도구를 내려받지|불러오지 못했/.test(asrErrText(msg))) hint = '인터넷 연결을 확인한 뒤 [다시 글자로 옮기기]를 눌러 주세요. 와이파이에서 처음 한 번만 내려받으면 됩니다.';
+      asrSet('fail', asrErrText(msg), 0, hint);
       var st = $('#sttNote');
       if (st && fromRecord) st.textContent = '자동 글자 변환이 끝나지 않았습니다. 직접 적어 넣어 주세요.';
     }
 
-    return decodeAudioBlob(blob).then(function (decoded) {
+    var decoded = fromPlayback
+      ? capturePcmFromPlayback(blob, token, function (cur, total) {
+        if (token !== ASR.token || ASR.cancel) return;
+        var pct = total ? Math.min(99, Math.round((cur / total) * 100)) : null;
+        asrSet('run', '파일을 다시 들으며 소리를 모으고 있습니다 — ' + (pct === null ? '' : pct + '%'), pct === null ? null : 30 + pct * 0.6,
+          '녹음 길이만큼 시간이 걸립니다. 이 화면을 닫지 마세요.');
+      })
+      : decodeAudioBlob(blob);
+
+    return decoded.then(function (decodedAudio) {
       if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
-      ASR.audio = decoded.data;
-      ASR.duration = decoded.duration;
+      ASR.audio = decodedAudio.data;
+      ASR.duration = decodedAudio.duration;
       if (ASR.duration < 1) throw new Error('녹음이 너무 짧습니다');
       if (ASR.duration > 3600) throw new Error('녹음이 너무 길어 한 번에 옮기기 어렵습니다');
       ASR.chunkTotal = chunkTotalFor(ASR.audio.length, 16000);
-      asrSet('load', '글자 변환 도구를 준비하고 있습니다.', 2, '');
+      ASR.beat = Date.now();
+      asrSet('load', '글자 변환 도구를 준비하고 있습니다.', 2,
+        IS_MOBILE ? '휴대폰에서는 처음 한 번 내려받는 데 시간이 걸립니다. 화면을 닫지 마세요.' : '');
       return asrPipe();
     }).then(function (pipe) {
       if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
       asrSet('run', '음성을 듣고 글자로 옮기고 있습니다 — 0%', 30,
         ASR.duration > 600 ? '녹음이 길어 시간이 걸립니다. 이 화면을 닫지 말고 기다려 주세요.' : '잠시만 기다리면 세 칸 보고서까지 만들어 집니다.');
       if (fromRecord) { var rs = $('#recState'); if (rs) rs.textContent = '글자로 옮기는 중'; }
-      return pipe(ASR.audio, {
-        language: 'korean',
-        task: 'transcribe',
-        chunk_length_s: 30,
-        stride_length_s: 5,
-        no_repeat_ngram_size: 4
-      });
+      return transcribeInBatches(pipe, token);
     }).then(function (out) {
       if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
-      var raw = String((out && out.text) || '').trim();
+      // 구간별 옮기기는 문자열을 돌려준다. 한 번에 넘길 때는 {text: ...}가 온다.
+      var raw = (typeof out === 'string' ? out : String((out && out.text) || '')).trim();
       ASR.audio = null;   // 전사가 끝나면 디코딩 버퍼는 바로 버린다(메모리)
       if (!raw) throw new Error('말소리를 찾지 못했습니다');
       var fixed = correctTranscript(raw);
@@ -799,8 +1133,10 @@
       if (r.refined) note.push('문장과 화자도 한 번 다듬었습니다.');
       if (r.short) note.push('들린 말이 적습니다. 직접 보충해 주세요.');
       if (r.looped) note.push('일부 구간은 소리가 불분명해 잘못 적혔을 수 있습니다.');
+      if (IS_MOBILE) note.push('정확도가 아쉬우면 방식에서 [정확하게]를 골라 다시 시도해 보세요.');
       asrSet('done', '글자로 옮겼습니다. 이어서 세 칸 보고서를 만듭니다.', 100, note.join(' '));
       $('#asrRetry').hidden = false;
+      $('#asrManual').hidden = true;
       goDraft(false);
       asrSet('done', '완성했습니다. 세 칸 보고서가 준비됐습니다.', 100,
         (note.join(' ') ? note.join(' ') + ' ' : '') + '고칠 부분은 보고서에서 바로 수정하고, 화자를 바꾸려면 위의 [이전]을 누르세요.');
@@ -808,13 +1144,26 @@
     }).catch(function (e) {
       var msg = String((e && e.message) || e || '');
       if (token !== ASR.token || ASR.cancel || /멈췄/.test(msg)) {
-        asrSet('fail', '자동 글자 변환을 멈췄습니다.', 0, '녹음 파일은 그대로 있습니다. 다시 시도하거나 직접 적어 넣으세요.');
+        asrSet('fail', '자동 글자 변환을 멈췄습니다.', 0, '파일은 그대로 있습니다. 다시 시도하거나 직접 적어 넣으세요.');
         $('#asrRetry').hidden = false;
+        $('#asrManual').hidden = false;
+        return;
+      }
+      if (e && e.decodeFailed) {
+        // 아이폰에서 .m4a 소리를 꺼내지 못한 경우: 재생하며 받아 적는 길을 연다.
+        asrSet('fail', '이 파일의 소리를 바로 꺼내지 못했습니다.', 0,
+          '파일이 잘못된 것은 아닙니다. 아래 [다시 들으며 옮기기]를 누르면 이 기기에서 처음부터 다시 들으면서 글자로 옮깁니다(녹음 길이만큼 걸립니다). 아니면 2번 칸에 직접 적어 주세요.');
+        $('#asrPlayback').hidden = false;
+        $('#asrRetry').hidden = false;
+        $('#asrManual').hidden = false;
         return;
       }
       fail(msg);
     }).then(function () {
       ASR.busy = false;
+      ASR.stage = '';
+      stopElapsed();
+      stopStallWatch();
       $('#asrCancel').hidden = true;
       $('#asrModel').disabled = false;
       if (fromRecord) { var rs = $('#recState'); if (rs && !state.recording) rs.textContent = '녹음 완료'; }
@@ -998,19 +1347,49 @@
     return entries;
   }
 
+  var KOREAN_END = /(요|니다|니까|는데|지만|거든요|죠|네요|습니다|이다|았다|었다|했다|한다|된다|입니다|까|네|지)$/;
+
   function splitSentences(text) {
     var t = String(text || '').trim();
     if (!t) return [];
-    var out = [], buf = '';
+    var chunks = [], buf = '';
     for (var i = 0; i < t.length; i++) {
       var ch = t.charAt(i);
       buf += ch;
       if (ch === '.' || ch === '!' || ch === '?' || ch === '…') {
-        if (i === t.length - 1 || /\s/.test(t.charAt(i + 1))) { out.push(buf.trim()); buf = ''; }
+        if (i === t.length - 1 || /\s/.test(t.charAt(i + 1))) { chunks.push(buf.trim()); buf = ''; }
       }
     }
-    if (buf.trim()) out.push(buf.trim());
+    if (buf.trim()) chunks.push(buf.trim());
+
+    // 음성인식 전사문은 문장부호가 거의 없다. 한 덩어리가 길면 어미를 보고 다시 나눈다.
+    var out = [];
+    chunks.forEach(function (c) {
+      if (!c) return;
+      if (c.length <= 45) { out.push(c); return; }
+      var words = c.split(/\s+/), cur = '';
+      words.forEach(function (w) {
+        cur = cur ? cur + ' ' + w : w;
+        var clean = w.replace(/[,.!?…"'“”‘’()\[\]]/g, '');
+        if ((KOREAN_END.test(clean) && cur.length >= 18) || cur.length >= 110) {
+          out.push(cur.trim());
+          cur = '';
+        }
+      });
+      if (cur.trim()) out.push(cur.trim());
+    });
     return out.length ? out : [t];
+  }
+
+  /* 아주 짧은 문장은 앞뒤 문장을 붙여 맥락이 사라지지 않게 한다. */
+  function withContext(list, idx, max) {
+    var one = list[idx] ? tidy(list[idx]) : '';
+    if (!one) return '';
+    if (one.replace(/\s/g, '').length >= 12) return compressLong(one, max || 240);
+    var prev = idx > 0 ? tidy(list[idx - 1]) : '';
+    var next = list[idx + 1] ? tidy(list[idx + 1]) : '';
+    var joined = [prev, one, next].filter(Boolean).join(' ');
+    return compressLong(joined, max || 240);
   }
 
   function buildLines(entries) {
@@ -1134,8 +1513,14 @@
     [/아요[.!?…]*$/, '습니다']
   ];
 
+  var QUESTION_RE = /(뭐|무엇|어떻게|어떠세요|어때요|어디|언제|누구|무슨|얼마|몇|왜|괜찮으|아프세요|아프십니까|좋으세요|하세요|하십니까|인가요|나요)/;
+
   function reportize(sentence) {
     var t = tidy(sentence).replace(/[.!?…]+$/, '').trim();
+    // 물음말을 권면·안내로 바꾸면 뜻이 달라진다. 물음은 그대로 두고 표시만 한다.
+    if (QUESTION_RE.test(t) && !/(주세요|주십시오|하겠|읽어|기도하|권면|당부)/.test(t)) {
+      return clip(t, 240) + ' (물음)';
+    }
     for (var i = 0; i < SPEECH_RULES.length; i++) {
       if (SPEECH_RULES[i][0].test(t)) {
         t = t.replace(SPEECH_RULES[i][0], SPEECH_RULES[i][1]);
@@ -1166,7 +1551,7 @@
   }
 
   function compressLong(sentence, max) {
-    return clip(reportize(sentence), max || 160);
+    return clip(reportize(sentence), max || 240);
   }
 
   function dedupeJoin(items) {
@@ -1247,8 +1632,8 @@
 
     /* --- 1. 실제로 한 사역 --- */
     var acts = [];
-    if (/(찾아뵙|찾아\s?와|찾아왔|방문|심방)/.test(allMin)) {
-      acts.push('• 심방 — ' + (/(집|가정|자택)/.test(allMin) ? '가정을 찾아뵙고 인사와 안부를 나눔' : '직접 찾아뵙고 인사와 안부를 나눔'));
+    if (/(찾아뵙|찾아\s?와|찾아왔|찾아오|방문|심방|와\s?주셔서)/.test(allMin + ' ' + allMem)) {
+      acts.push('• 심방 — ' + (/(집|가정|자택|집에)/.test(allMin + ' ' + allMem) ? '가정을 찾아뵙고 인사와 안부를 나눔' : '직접 찾아뵙고 인사와 안부를 나눔'));
     }
     var verse = allMin.match(VERSE_RE);
     if (verse) {
@@ -1258,10 +1643,41 @@
         if (VERSE_RE.test(minSents[vi])) { vIdx = vi; break; }
       }
       var quote = '';
-      if (vIdx >= 0) {
+      // 인용 본문은 문장이 끊겨도 원래 줄에서 이어 붙인다. (전사문의 줄 = 발화 한 덩어리)
+      var verseLine = '';
+      var allVisitLines = state.lines;   // 실제 발화 순서
+      for (var vl = 0; vl < allVisitLines.length; vl++) {
+        if (VERSE_RE.test(allVisitLines[vl].text)) { verseLine = allVisitLines[vl].text; break; }
+      }
+      if (verseLine) {
+        var stripIntro = function (x) {
+          return tidy(x).replace(VERSE_RE, '').replace(/^[\s,.:·]+/, '')
+            .replace(/^.*?(읽어\s?드리겠습니다|읽어\s?드릴게요|읽겠습니다|봉독하겠습니다|읽어\s?드릴|말씀을\s?읽)\s*/, '')
+            .trim();
+        };
+        var after = stripIntro(verseLine);
+        if (after.replace(/\s/g, '').length < 10) {
+          // 인용 본문이 다음 줄로 이어진 경우
+          for (var vk = 0; vk < allVisitLines.length; vk++) {
+            if (allVisitLines[vk].text !== verseLine) continue;
+            var addon = '';
+            for (var vn = vk + 1; vn < Math.min(allVisitLines.length, vk + 3); vn++) {
+              var cand2 = tidy(allVisitLines[vn].text);
+              if (/^(이 말씀|그 말씀|참 |정말 |네|예|감사|아멘|맞아|위로가)/.test(cand2)) break;
+              addon += ' ' + cand2;
+              if (addon.replace(/\s/g, '').length >= 10) break;
+            }
+            after = (after + addon).trim();
+            break;
+          }
+        }
+        after = after.replace(/^(드리겠습니다|드릴게요|읽어|읽겠습니다|말씀을|읽어\s?드리)\s*/, '').trim();
+        if (after.replace(/\s/g, '').length >= 10) quote = after;
+      }
+      if (!quote && vIdx >= 0) {
         var own = tidy(minSents[vIdx]).replace(verse[0], '').replace(/^[\s,.:·]+/, '');
-        var nxt = minSents[vIdx + 1] ? tidy(minSents[vIdx + 1]) : '';
-        quote = (nxt && nxt.length >= 12 && !/^(네|예|그래요)/.test(nxt)) ? nxt : own;
+        own = own.replace(/^.*?(읽어\s?드리겠습니다|읽어\s?드릴게요|읽겠습니다|봉독하겠습니다|읽어\s?드릴)\s*/, '').trim();
+        if (own.replace(/\s/g, '').length >= 10) quote = own;
       }
       acts.push('• 말씀 — ' + verse[0] + (quote ? ': ' + clip(reportize(quote), 220) : ' 말씀을 읽고 나눔'));
     } else if (/(말씀|성경|본문|봉독|읽어|설교)/.test(allMin)) {
@@ -1277,7 +1693,7 @@
     for (var pi = 0; pi < minSents.length; pi++) {
       if (/(기도했습니다|기도했어요|기도드렸|통성기도|중보기도했습니다|함께 기도했습니다|함께 기도했어요)/.test(minSents[pi])) { pIdx = pi; break; }
     }
-    if (pIdx >= 0) acts.push('• 기도 — ' + compressLong(minSents[pIdx], 200));
+    if (pIdx >= 0) acts.push('• 기도 — ' + withContext(minSents, pIdx, 260));
     var counsel = [];
     minSents.forEach(function (s) {
       if (counsel.length >= 2) return;
@@ -1287,11 +1703,26 @@
       if (pIdx >= 0 && s === minSents[pIdx]) return;
       counsel.push(s);
     });
-    counsel.forEach(function (s) { acts.push('• 권면 — ' + compressLong(s, 220)); });
+    counsel.forEach(function (s) {
+      var i = minSents.indexOf(s);
+      acts.push('• 권면 — ' + (i >= 0 ? withContext(minSents, i, 260) : compressLong(s, 260)));
+    });
     if (/(찬송|찬양|성찬)/.test(allMin)) acts.push('• 예배 — 찬송과 함께 예배');
     if (/(수요예배|주일예배|새벽기도|목장|구역|모임)/.test(allMin)) acts.push('• 안내 — 교회 예배·모임 일정 안내');
-    if (!acts.length) acts.push('• 심방 — 성도와 대화를 나눔');
-    acts = acts.slice(0, 7);
+    if (!acts.length) {
+      var minKeep = minSents.filter(function (x) { return meaningful(x); }).slice(0, 3);
+      if (minKeep.length) acts.push('• 심방 — ' + minKeep.map(function (x) { return compressLong(x, 220); }).join(' / '));
+      else acts.push('• 심방 — 성도와 대화를 나눔');
+    }
+    acts = acts.filter(function (line, i, arr) {
+      var body = line.replace(/^[^—]*—\s*/, '').trim();
+      if (body.replace(/\s/g, '').length < 6) return false;
+      return !arr.some(function (other, j) {
+        if (i === j) return false;
+        var ob = other.replace(/^[^—]*—\s*/, '').trim();
+        return ob.length > body.length && ob.indexOf(body) >= 0;
+      });
+    }).slice(0, 7);
 
     /* --- 2. 상대가 말한 핵심: 기도제목·마음의 어려움은 먼저, 빠짐없이 --- */
     var heard = [];
@@ -1314,7 +1745,7 @@
     if (moods.length) {
       var moodPick = moods.sort(function (a, b) { return a.i - b.i; }).slice(0, 6);
       moodPick.forEach(function (x) { usedIdx[x.i] = 1; });
-      var moodText = moodPick.map(function (x) { return compressLong(x.s, 160); })
+      var moodText = moodPick.map(function (x) { return compressLong(x.s, 240); })
         .filter(Boolean).join(' / ');
       if (moodText) heard.push('• [마음·상황] ' + moodText);
     }
@@ -1334,7 +1765,7 @@
       var arr = buckets[c.key];
       if (!arr || !arr.length) return;
       var parts = arr.sort(function (a, b) { return a.i - b.i; }).slice(0, 3)
-        .map(function (x) { usedIdx[x.i] = 1; return compressLong(x.s, 160); }).filter(Boolean);
+        .map(function (x) { usedIdx[x.i] = 1; return compressLong(x.s, 240); }).filter(Boolean);
       if (!parts.length) return;
       heard.push('• [' + c.label + '] ' + parts.join(' / '));
     });
@@ -1347,10 +1778,14 @@
     });
     if (leftovers.length) {
       heard.push('• [그 밖에 나눈 말] ' + leftovers.slice(0, 8)
-        .map(function (x) { return compressLong(x.s, 160); }).join(' / '));
+        .map(function (x) { return compressLong(x.s, 240); }).join(' / '));
     }
-    heard = heard.slice(0, 10);
-    if (!heard.length) heard.push('• 대화에서 성도의 상황·기도제목을 확인함');
+    heard = heard.slice(0, 12);
+    if (!heard.length) {
+      var memKeep = memSents.filter(function (x) { return meaningful(x); }).slice(0, 4);
+      if (memKeep.length) heard.push('• [들은 말] ' + memKeep.map(function (x) { return compressLong(x, 240); }).join(' / '));
+      else heard.push('• 대화에서 성도의 상황·기도제목을 확인함');
+    }
 
     /* --- 3. 다음에 할 일 --- */
     var next = [];
@@ -1963,17 +2398,39 @@
     // 파일
     $('#audioInput').addEventListener('change', function () {
       var f = this.files && this.files[0];
+      // 같은 파일을 다시 골라도 change가 나도록 비운다. 고른 파일 객체는 따로 잡아 두었다.
+      this.value = '';
       if (!f) return;
-      if (!/^audio\//.test(f.type) && !/\.(m4a|mp3|wav|aac|ogg|webm|mp4)$/i.test(f.name)) {
-        toast('오디오 파일이 아닙니다.'); this.value = ''; return;
+      if (clearlyNotAudio(f)) {
+        toast('오디오 파일이 아닌 것 같습니다. 폰의 음성메모(.m4a)·mp3·wav 파일을 골라 주세요.');
+        return;
       }
       setAudio({ url: URL.createObjectURL(f), blob: f, name: f.name, size: f.size, mime: f.type || '' });
-      toast('파일을 올렸습니다. 기기 안에서 바로 글자로 옮깁니다.');
+      toast('파일을 올렸습니다. 기기 안에서 글자로 옮깁니다.');
       autoTranscribe(f, { from: 'file' });
     });
-    $('#audioDrop').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#audioInput').click(); }
-    });
+    if ($('#audioPickBtn')) {
+      $('#audioPickBtn').addEventListener('click', function () {
+        try { $('#audioInput').click(); } catch (e) { toast('파일 창을 열지 못했습니다. 폰의 파일 앱에서 음성메모를 확인해 주세요.'); }
+      });
+    }
+    // 다시 들으며 옮기기 (아이폰 등에서 파일 소리를 바로 꺼내지 못할 때)
+    if ($('#asrPlayback')) {
+      $('#asrPlayback').addEventListener('click', function () {
+        var b = ASR.blob || (state.audio && state.audio.blob);
+        if (!b) { toast('먼저 녹음 파일을 올려 주세요.'); return; }
+        autoTranscribe(b, { from: 'playback' });
+      });
+    }
+    if ($('#asrManual')) {
+      $('#asrManual').addEventListener('click', function () {
+        var t = $('#transcriptInput');
+        if (!t) return;
+        try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+        t.focus();
+        toast('여기에 직접 적거나 클로바노트 글을 붙여넣으면 보고서로 갑니다.');
+      });
+    }
     // 자동 글자 변환 제어
     $('#asrRetry').addEventListener('click', function () {
       var b = ASR.blob || (state.audio && state.audio.blob);
@@ -2003,6 +2460,7 @@
 
     $('#txtInput').addEventListener('change', function () {
       var f = this.files && this.files[0];
+      this.value = '';
       if (!f) return;
       var reader = new FileReader();
       reader.onload = function () {
@@ -2253,7 +2711,10 @@
     $('#fDate').value = todayVal();
     state.report.date = $('#fDate').value;
     initSttUi();
-    ASR.modelId = $('#asrModel') && $('#asrModel').value === 'tiny' ? 'tiny' : 'base';
+    // 휴대폰은 무거운 모델(77MB)을 쓰다 메모리가 모자라는 일이 있어 가벼운 쪽을 기본으로 둔다.
+    var startModel = IS_MOBILE ? 'tiny' : 'base';
+    if ($('#asrModel')) $('#asrModel').value = startModel;
+    ASR.modelId = startModel;
     asrSet('idle', '음성을 글자로 옮길 준비를 하고 있습니다.', 0, '');
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(function () { if (state.step === 3) growReport(); });

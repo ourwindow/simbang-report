@@ -133,18 +133,25 @@ main{padding-bottom:72px}
 .sec-head h3{font-size:15.5px}
 .muted{font-size:12.5px;color:var(--muted)}
 
-.drop{display:flex;flex-direction:column;gap:4px;margin-top:12px;border:1px dashed var(--line-2);border-radius:var(--r-s);padding:22px 16px;text-align:center;cursor:pointer;background:var(--panel-2)}
+.drop{position:relative;display:flex;flex-direction:column;gap:4px;margin-top:12px;border:1px dashed var(--line-2);border-radius:var(--r-s);padding:22px 16px;text-align:center;cursor:pointer;background:var(--panel-2);overflow:hidden}
 .drop:hover{border-color:var(--green)}
-.drop input{display:none}
+.drop:active{background:var(--panel)}
+/* iOS 사파리는 display:none 인 파일 입력으로는 파일 창을 열지 않는다.
+   그래서 투명하게 덮어 실제로 손가락이 닿게 한다. */
+.drop-input{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;font-size:16px;color:transparent;background:transparent;cursor:pointer;z-index:3;-webkit-appearance:none;appearance:none}
+.drop-input::-webkit-file-upload-button{display:none}
+.drop .drop-t,.drop .drop-s{position:relative;z-index:1;pointer-events:none}
+.drop-fallback{margin-top:6px}
+.link-inline{border:0;background:none;padding:0;font:inherit;color:var(--green);text-decoration:underline;cursor:pointer}
 .drop .drop-t{font-weight:600;font-size:14.5px}
 .drop .drop-s{font-size:12.5px;color:var(--muted)}
 .file-meta{margin-top:10px;font-size:13px;color:var(--ink-2);background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-s);padding:8px 10px;word-break:break-all}
 #audioPlayerWrap{margin-top:10px}
 audio{width:100%;height:40px}
 
-.link-btn{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--green);border:1px solid var(--line-2);border-radius:var(--r-s);padding:4px 9px;background:var(--panel);cursor:pointer}
+.link-btn{position:relative;display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--green);border:1px solid var(--line-2);border-radius:var(--r-s);padding:4px 9px;background:var(--panel);cursor:pointer;overflow:hidden}
 .link-btn:hover{border-color:var(--green)}
-.link-btn input{display:none}
+.link-input{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;font-size:16px;color:transparent;cursor:pointer;z-index:2;-webkit-appearance:none;appearance:none}
 
 .transcript-input{width:100%;margin-top:12px;resize:vertical;background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-s);padding:12px;font-size:14px;line-height:1.6}
 .transcript-input:focus{background:var(--panel);border-color:var(--line-2);outline:none}
@@ -316,6 +323,8 @@ audio{width:100%;height:40px}
 .asr-bar.indet > i{width:34%;animation:asrSlide 1.4s ease-in-out infinite}
 @keyframes asrSlide{0%{margin-left:-34%}100%{margin-left:100%}}
 .asr-state{margin-top:10px;font-size:15px;font-weight:600;color:var(--ink);line-height:1.45}
+.asr-elapsed{margin-top:4px;font-size:12.5px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.asr-elapsed:empty{display:none}
 .asr-note{margin-top:4px;font-size:12.5px;color:var(--muted);line-height:1.55;max-width:78ch}
 .asr-note:empty{display:none}
 .asr-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px}
@@ -327,6 +336,7 @@ audio{width:100%;height:40px}
 .asr-tech{margin-top:10px;font-size:12.5px;color:var(--muted);line-height:1.55}
 .asr-tech summary{cursor:pointer}
 .asr-tech ul{margin-top:8px;display:flex;flex-direction:column;gap:5px;list-style:disc;padding-left:18px}
+.asr.fail{border-color:#D9B9B3;background:var(--danger-soft)}
 .asr.fail .asr-bar > i{background:var(--danger)}
 .print-hint{font-size:12.5px;color:var(--muted);line-height:1.5;max-width:44ch}
 .head-tools{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
