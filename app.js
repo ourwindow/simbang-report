@@ -113,109 +113,28 @@
   function showStep(n) {
     state.step = n;
     ['#step1', '#step2', '#step3', '#step4'].forEach(function (sel, i) {
-      $(sel).hidden = (i + 1) !== n;
+      var el = $(sel);
+      if (el) el.hidden = (i + 1) !== n;
     });
+    // 화면 단계는 4개, 위쪽 진행 표시는 3칸이다. (처리 중과 보고서를 한 칸으로 묶는다)
+    var nav = n === 1 ? 1 : (n === 2 || n === 3) ? 2 : 3;
     $$('.steps li').forEach(function (li) {
       var s = Number(li.getAttribute('data-step'));
-      li.classList.toggle('on', s === n);
-      li.classList.toggle('done', s < n);
+      li.classList.toggle('on', s === nav);
+      li.classList.toggle('done', s < nav);
     });
     window.scrollTo({ top: 0, behavior: 'auto' });
-    if (n === 2) renderLines();
     if (n === 3) {
       syncReport();
       requestAnimationFrame(growReport);
     }
     if (n === 4) {
-      $('#copiedText').textContent = state.copied;
-      updateFb();
+      var c = $('#copiedText');
+      if (c) c.textContent = state.copied;
     }
-  }
-
-  /* ---------------------------------------------------------------- tabs */
-
-  function selectTab(btn) {
-    $$('.tab').forEach(function (t) {
-      t.classList.toggle('on', t === btn);
-      t.setAttribute('aria-selected', t === btn ? 'true' : 'false');
-    });
-    $$('.panel').forEach(function (p) {
-      var on = p.id === btn.getAttribute('data-panel');
-      p.classList.toggle('on', on);
-      p.hidden = !on;
-    });
   }
 
   /* ----------------------------------------------------------- recording */
-
-  function sttProvider() {
-    return window.SpeechRecognition || window.webkitSpeechRecognition;
-  }
-
-  function setSttNote(text, warn) {
-    var el = $('#sttNote');
-    el.textContent = text;
-    el.className = 'note' + (warn ? ' warn' : '');
-  }
-
-  function initSttUi() {
-    if (state.sttSupported) {
-      state.sttOn = true;
-      $('#sttSwitchWrap').hidden = false;
-      $('#sttPrivacy').hidden = false;
-      setSttNote('실시간 받아쓰기를 켰습니다. 지원되지 않거나 인식 서비스가 막히면 녹음만 계속됩니다.');
-    } else {
-      state.sttOn = false;
-      $('#sttSwitchWrap').hidden = true;
-      $('#sttPrivacy').hidden = true;
-      setSttNote('이 브라우저는 실시간 받아쓰기를 지원하지 않습니다(아이폰 사파리 등). 녹음은 그대로 되고, 정지하면 기기 안에서 자동으로 글자로 옮깁니다.', false);
-    }
-  }
-
-  function startStt() {
-    if (!state.sttSupported || !state.sttOn || state.sttBlocked) return;
-    var SR = sttProvider();
-    var r;
-    try { r = new SR(); } catch (e) { state.sttBlocked = true; return; }
-    state.recog = r;
-    r.lang = 'ko-KR';
-    r.continuous = true;
-    r.interimResults = true;
-    r.maxAlternatives = 1;
-
-    r.onresult = function (ev) {
-      var interim = '';
-      for (var i = ev.resultIndex; i < ev.results.length; i++) {
-        var res = ev.results[i];
-        var txt = (res[0] && res[0].transcript ? res[0].transcript : '').trim();
-        if (!txt) continue;
-        if (res.isFinal) addLine('minister', txt, true);
-        else interim += txt + ' ';
-      }
-      $('#liveInterim').textContent = interim.trim();
-    };
-    r.onerror = function (ev) {
-      if (ev.error === 'no-speech' || ev.error === 'aborted') return;
-      state.sttBlocked = true;
-      setSttNote('실시간 받아쓰기를 쓸 수 없습니다(' + ev.error + '). 녹음은 계속되고, 정지하면 기기 안에서 자동으로 글자로 옮깁니다.', true);
-      $('#liveInterim').textContent = '';
-    };
-    r.onend = function () {
-      if (state.recording && state.sttOn && !state.sttBlocked) {
-        try { r.start(); } catch (e) { /* 이미 시작됨 */ }
-      }
-    };
-    try { r.start(); } catch (e) { state.sttBlocked = true; }
-  }
-
-  function stopStt() {
-    if (state.recog) {
-      try { state.recog.onend = null; state.recog.stop(); } catch (e) {}
-      state.recog = null;
-    }
-    var li = $('#liveInterim');
-    if (li) li.textContent = '';
-  }
 
   function startMeter(stream) {
     try {
@@ -249,10 +168,11 @@
   function stopMeter() {
     cancelAnimationFrame(state.meterRAF);
     state.meterRAF = 0;
-    $('#meter').classList.remove('live');
+    var m = $('#meter');
+    if (m) m.classList.remove('live');
     $$('#meter i').forEach(function (b) { b.style.height = '14%'; b.style.opacity = ''; });
     if (state.audioCtx) {
-      try { state.audioCtx.close(); } catch (e) {}
+      try { state.audioCtx.close(); } catch (e) { }
       state.audioCtx = null;
     }
     state.analyser = null;
@@ -263,12 +183,12 @@
     navigator.wakeLock.request('screen').then(function (lock) {
       state.wakeLock = lock;
       lock.addEventListener('release', function () { state.wakeLock = null; });
-    }).catch(function () {});
+    }).catch(function () { });
   }
 
   function releaseLock() {
     if (state.wakeLock) {
-      try { state.wakeLock.release(); } catch (e) {}
+      try { state.wakeLock.release(); } catch (e) { }
       state.wakeLock = null;
     }
   }
@@ -280,45 +200,27 @@
       ? ['audio/mp4', 'audio/mp4;codecs=mp4a.40.2', 'audio/aac', 'audio/webm;codecs=opus', 'audio/webm']
       : ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/aac', 'audio/ogg'];
     for (var i = 0; i < cands.length; i++) {
-      try { if (MediaRecorder.isTypeSupported(cands[i])) return cands[i]; } catch (e) {}
+      try { if (MediaRecorder.isTypeSupported(cands[i])) return cands[i]; } catch (e) { }
     }
     return '';
   }
 
   function stopStream() {
     if (!state.stream) return;
-    try { state.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+    try { state.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { }
     state.stream = null;
   }
 
-  /* 녹음이 끝난 직후, 결과가 나오기 전에 무엇을 하는 중인지 크게 보여 준다. */
-  function showRecPending() {
-    asrMount('#recAsrSlot');
-    asrShow(true);
-    asrSet('load', '녹음을 정리하고 있습니다. 이어서 글자로 옮기고 보고서까지 만듭니다.', null,
-      '이 화면을 닫지 말고 잠시만 기다려 주세요.');
-    try { $('#asrBox').scrollIntoView({ block: 'center' }); } catch (e) {}
-    $('#asrRetry').hidden = true;
-    $('#asrPlayback').hidden = true;
-    $('#asrManual').hidden = true;
-    $('#asrCancel').hidden = true;
-  }
-
-  function showRecFailure(title, body) {
-    asrMount('#recAsrSlot');
-    asrShow(true);
-    asrSet('fail', title, 0, body);
-    $('#asrRetry').hidden = false;
-    $('#asrManual').hidden = false;
-    try { $('#asrBox').scrollIntoView({ block: 'center' }); } catch (e) {}
-  }
-
   function setRecUi(on) {
-    var btn = $('#recBtn');
-    btn.classList.toggle('live', on);
-    $('#recBtnLabel').textContent = on ? '녹음 정지' : '녹음 시작';
-    $('#recState').textContent = on ? '녹음 중' : (state.audio ? '녹음 완료' : '대기 중');
-    $('#recNext').disabled = !(state.audio || state.lines.length);
+    var start = $('#startActions'), live = $('#recLive'), hint = $('#pasteHint'), paste = $('#pastePanel');
+    if (start) start.hidden = on;
+    if (live) live.hidden = !on;
+    if (hint) hint.hidden = on;
+    if (paste && on) paste.hidden = true;
+    var b = $('#recBtn');
+    if (b) b.disabled = false;
+    var st = $('#recState');
+    if (st) st.textContent = on ? '녹음 중입니다' : (state.audio ? '녹음 완료' : '녹음 대기');
   }
 
   function errText(e) {
@@ -332,10 +234,11 @@
   function startRecording() {
     if (state.recording) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
-      setSttNote('이 브라우저는 녹음을 지원하지 않습니다. 아래 "파일 올리기"에서 올려 주세요.', true);
+      toast('이 브라우저에서는 녹음이 안 됩니다. [휴대폰 녹음 파일 올리기]를 눌러 주세요.');
       return;
     }
-    $('#recBtn').disabled = true;
+    var btn = $('#recBtn');
+    if (btn) btn.disabled = true;
     navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
     }).then(function (stream) {
@@ -352,31 +255,28 @@
         if (ev.data && ev.data.size) state.chunks.push(ev.data);
       };
       state.recorder.onstop = finishRecording;
-      state.recorder.onerror = function (ev) {
-        var e = (ev && (ev.error || ev.name)) || null;
-        setSttNote('녹음 중 오류가 났습니다: ' + errText(e), true);
+      state.recorder.onerror = function () {
+        toast('녹음 중 문제가 생겼습니다. 다시 시도해 주세요.');
       };
       try { state.recorder.start(1000); } catch (e) { state.recorder.start(); }
 
       state.recording = true;
       state.recStart = Date.now();
-      state.sttBlocked = false;
+      if (btn) btn.disabled = false;
       setRecUi(true);
-      $('#recBtn').disabled = false;
-      $('#liveCount').textContent = state.lines.length + '줄';
       startMeter(stream);
-      startStt();
       lockScreen();
+      var clock = $('#recClock');
+      if (clock) clock.textContent = '00:00';
       clearInterval(state.timer);
       state.timer = setInterval(function () {
-        $('#recClock').textContent = fmtClock(Date.now() - state.recStart);
+        var c = $('#recClock');
+        if (c) c.textContent = fmtClock(Date.now() - state.recStart);
       }, 250);
-      renderLive();
     }).catch(function (e) {
-      $('#recBtn').disabled = false;
-      setSttNote('녹음을 시작할 수 없습니다: ' + errText(e), true);
+      if (btn) btn.disabled = false;
       setRecUi(false);
-      showRecFailure('녹음을 시작할 수 없습니다.', errText(e) + ' 아이폰은 설정 > Safari > 마이크에서 허용해야 합니다. 아니면 휴대폰 기본 녹음기로 녹음해 [파일 올리기]로 올려 주세요.');
+      showRecFailure('녹음을 시작할 수 없습니다.', errText(e) + ' 아이폰은 설정 > Safari > 마이크에서 허용해야 합니다. 휴대폰 기본 녹음기로 녹음해 올려도 됩니다.');
     });
   }
 
@@ -386,14 +286,13 @@
     state.recording = false;
     clearInterval(state.timer);
     state.timer = null;
-    stopStt();
     stopMeter();
     releaseLock();
     var rec = state.recorder;
     // 사파리에서는 마이크(트랙)를 먼저 끊으면 빈 녹음 파일이 만들어진다.
     // 반드시 녹음기를 먼저 멈추고, 마이크는 조금 뒤에 정리한다.
-    try { if (rec.state === 'recording' && rec.requestData) rec.requestData(); } catch (e) {}
-    try { rec.stop(); } catch (e) {}
+    try { if (rec.state === 'recording' && rec.requestData) rec.requestData(); } catch (e) { }
+    try { rec.stop(); } catch (e) { }
     setRecUi(false);
     if (!(opts && opts.discard)) showRecPending();
     // 녹음이 끝나지 않고 멈춰 버리는 경우(아이폰) 대비: 4초 뒤에도 결과가 없으면 알린다.
@@ -401,9 +300,8 @@
     stopRecording._guard = setTimeout(function () {
       if (state.recorder) {
         state.recorder = null;
-        setSttNote('녹음 파일을 만들지 못했습니다. 휴대폰 기본 녹음기로 녹음한 뒤 [파일 올리기]로 올려 주세요.', true);
         showRecFailure('녹음 파일을 만들지 못했습니다.',
-          '마이크를 다른 앱이 쓰고 있었거나 잠시 끊겼을 수 있습니다. 다시 녹음하거나, 휴대폰 기본 녹음기(.m4a)로 녹음해 아래 [파일 올리기]로 올려 주세요.');
+          '마이크를 다른 앱이 쓰고 있었거나 잠시 끊겼을 수 있습니다. 다시 녹음하거나, 휴대폰 기본 녹음기로 녹음해 올려 주세요.');
       }
     }, 4000);
   }
@@ -417,9 +315,8 @@
     stopStream();                       // 녹음이 끝난 뒤에 마이크를 정리한다
     if (state.discard) { state.discard = false; return; }
     if (!chunks.length) {
-      setSttNote('녹음된 소리가 없습니다. 마이크를 확인하고 다시 시도하세요.', true);
       showRecFailure('녹음된 소리가 없습니다.',
-        '마이크가 다른 앱에 잡혀 있었거나 권한이 막혔을 수 있습니다. 다시 녹음하거나, 휴대폰 기본 녹음기(.m4a)로 녹음해 아래 [파일 올리기]로 올려 주세요.');
+        '마이크가 다른 앱에 잡혀 있었거나 권한이 막혔을 수 있습니다. 다시 녹음하거나, 휴대폰 기본 녹음기로 녹음해 올려 주세요.');
       return;
     }
     var blob = new Blob(chunks, { type: mime });
@@ -427,14 +324,29 @@
     var ext = (mime.indexOf('mp4') >= 0 || mime.indexOf('aac') >= 0) ? 'm4a' : 'webm';
     if (!mime) ext = 'm4a';
     setAudio({ url: url, blob: blob, name: '녹음 ' + todayVal() + '.' + ext, size: blob.size, mime: mime });
-    $('#recClock').textContent = fmtClock(Date.now() - state.recStart);
-    renderLive();
-    if (state.lines.length) {
-      setSttNote('녹음이 끝났습니다. 실시간 받아쓰기로 적은 내용을 그대로 씁니다. 기기 안에서 다시 글자로 옮기려면 아래 [다시 글자로 옮기기]를 누르세요.', false);
-    } else {
-      setSttNote('녹음이 끝났습니다. 이제 기기 안에서 글자로 옮기고 세 칸 보고서까지 만들어 줍니다.', false);
-      autoTranscribe(blob, { from: 'record' });
-    }
+    autoTranscribe(blob, { from: 'record' });
+  }
+
+  /* 녹음이나 파일이 준비되면 바로 처리 화면으로 넘어간다. */
+  function showRecPending() {
+    showStep(2);
+    asrShow(true);
+    asrSet('load', '녹음을 정리하고 있습니다.', null, '이 화면을 닫지 말고 잠시만 기다려 주세요.');
+    try { $('#asrBox').scrollIntoView({ block: 'center' }); } catch (e) { }
+    if ($('#asrRetry')) $('#asrRetry').hidden = true;
+    if ($('#asrPlayback')) $('#asrPlayback').hidden = true;
+    if ($('#asrManual')) $('#asrManual').hidden = true;
+    if ($('#asrCancel')) $('#asrCancel').hidden = true;
+  }
+
+  function showRecFailure(title, body) {
+    showStep(2);
+    asrShow(true);
+    asrSet('fail', title, 0, body);
+    if ($('#asrRetryBox')) $('#asrRetryBox').hidden = false;
+    if ($('#asrRetry')) $('#asrRetry').hidden = false;
+    if ($('#asrManual')) $('#asrManual').hidden = false;
+    try { $('#asrBox').scrollIntoView({ block: 'center' }); } catch (e) { }
   }
 
   function setAudio(audio) {
@@ -443,43 +355,11 @@
     }
     state.audio = audio;
     if (audio.blob) ASR.blob = audio.blob;
-    var p1 = $('#audioPlayer');
-    var p2 = $('#audioReviewPlayer');
-    p1.src = audio.url;
-    p2.src = audio.url;
-    $('#audioPlayerWrap').hidden = false;
-    $('#audioDrop').hidden = false;
-    if ($('#dropTitle')) $('#dropTitle').textContent = '다른 파일로 바꾸기';
-    if ($('#dropSub')) $('#dropSub').textContent = '지금 올린 파일로 진행합니다. 바꾸려면 여기를 누르세요.';
-    if ($('#dropFallback')) $('#dropFallback').hidden = true;
-    var meta = $('#audioMeta');
-    meta.hidden = false;
-    meta.textContent = audio.name + (audio.size ? ' · ' + fmtSize(audio.size) : '') + ' · 이 브라우저 메모리에만 있음';
-    $('#audioReview').hidden = false;
-    $('#audioReviewMeta').textContent = audio.name + (audio.size ? ' · ' + fmtSize(audio.size) : '');
-    $('#fileNext').disabled = false;
-    $('#fileNextHint').textContent = '자동으로 옮긴 글을 확인하고 고칠 수 있습니다.';
-    setRecUi(state.recording);
   }
 
   function clearAudio() {
     if (state.audio && state.audio.url) URL.revokeObjectURL(state.audio.url);
     state.audio = null;
-    ['#audioPlayer', '#audioReviewPlayer'].forEach(function (sel) {
-      var el = $(sel);
-      if (!el) return;
-      try { el.pause(); } catch (e) {}
-      el.removeAttribute('src');
-      try { el.load(); } catch (e) {}
-    });
-    $('#audioPlayerWrap').hidden = true;
-    $('#audioDrop').hidden = false;
-    if ($('#dropTitle')) $('#dropTitle').textContent = '음성메모 파일 올리기';
-    if ($('#dropSub')) $('#dropSub').textContent = '폰의 음성메모·녹음기 파일을 그대로. 이 브라우저 안에서만 재생됩니다.';
-    if ($('#dropFallback')) $('#dropFallback').hidden = false;
-    $('#audioMeta').hidden = true;
-    $('#audioReview').hidden = true;
-    $('#audioInput').value = '';
     ASR.blob = null;
   }
 
@@ -563,6 +443,7 @@
       nt.textContent = hint;
       $('#asrRetry').hidden = false;
       $('#asrManual').hidden = false;
+      if ($('#asrRetryBox')) $('#asrRetryBox').hidden = false;
     }, 5000);
   }
   function stopStallWatch() {
@@ -571,16 +452,18 @@
 
   function asrSet(mode, msg, pct, note) {
     var chip = $('#asrChip'), st = $('#asrStatus'), bar = $('#asrBar'), fill = $('#asrFill'), nt = $('#asrNote'), box = $('#asrBox');
-    if (!chip || !st) return;
-    var labels = { idle: '대기', load: '준비 중', run: '옮기는 중', fix: '다듬는 중', done: '완료', fail: '멈춤' };
+    var title = $('#procTitle');
+    if (title) {
+      title.textContent = mode === 'fail' ? '잠시 문제가 생겼어요'
+        : mode === 'done' ? '거의 다 됐어요'
+          : (mode === 'idle' ? '녹음만 하면 보고서가 만들어집니다' : '대화 내용을 보고서로 정리하고 있어요...');
+    }
+    if (box) box.classList.toggle('fail', mode === 'fail');
+    if (!st) return;
     ASR.stage = mode;
     ASR.beat = Date.now();
-    chip.className = 'asr-chip' +
-      (mode === 'done' ? ' ok' : mode === 'fail' ? ' fail' : (mode === 'load' || mode === 'run' || mode === 'fix') ? ' run' : '');
-    chip.textContent = labels[mode] || '진행';
     st.textContent = msg;
     if (nt) nt.textContent = note || '';
-    if (box) box.classList.toggle('fail', mode === 'fail');
     var indet = pct === null || pct === undefined;
     if (bar) {
       bar.classList.toggle('indet', indet);
@@ -813,7 +696,7 @@
      중간에 계산이 끊긴다(19분 파일에서 실제로 실패). 나눠 넣으면 진행률도 정확하다. */
   function transcribeInBatches(pipe, token) {
     var SR = 16000, WIN = 60 * SR, HOP = 59 * SR;
-    var audio = ASR.audio || new Float32Array(0);
+    var audio = localAudio();
     var total = Math.max(1, Math.ceil(Math.max(1, audio.length) / HOP));
     ASR.batchTotal = total;
     ASR.batchIndex = 0;
@@ -1025,9 +908,376 @@
     if (/메모리|memory|allocation|out of/i.test(s)) return '기기 메모리가 부족해 글자 변환을 마치지 못했습니다. 녹음을 나눠 올리거나 2번 칸에 직접 적어 주세요.';
     if (/불러오지 못했|network|fetch|internet|import|Failed to fetch/i.test(s)) return '글자 변환 도구를 내려받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.';
     if (/너무 짧/.test(s)) return '녹음이 너무 짧아 옮길 말이 없습니다.';
-    if (/너무 길/.test(s)) return '녹음이 60분을 넘어 이 기기에서 한 번에 처리하기 어렵습니다. 파일을 나눠 올려 주세요.';
+    if (/너무 길/.test(s)) return '녹음이 90분을 넘어 한 번에 처리하기 어렵습니다. 파일을 나눠 올려 주세요.';
     if (/말소리를 찾지 못/.test(s)) return '녹음에서 말소리를 찾지 못했습니다. 소리가 너무 작았다면 다시 녹음해 주세요.';
     return '자동 글자 변환을 마치지 못했습니다. 다시 시도하거나 2번 칸에 직접 적어 주세요.';
+  }
+
+  /* ---------------------------------- 무료 AI 서버 (Cloudflare Workers AI)
+   * /api/process (functions/api/process.js) 가 있으면 그쪽에서 전사·요약을 맡는다.
+   * 없으면(GitHub Pages 같은 정적 호스팅) 조용히 이 기기 안 엔진으로 넘어간다.
+   * 정적 호스팅 404/405 → 'off', 405 + service 표시 → 'on'.
+   */
+
+  var CLOUD_URL = './api/process';
+  var CLOUD_CHUNK_SEC = 90;                 // 90초 → 16kHz mono WAV 약 2.9MB, base64 약 3.8MB
+  var CLOUD_MAX_SEC = 5400;                 // 90분까지 허용
+  var CLOUD = {
+    state: 'unknown',   // unknown | on | off
+    probe: null,
+    xhr: null,
+    last: ''            // 마지막 실패 이유(quota_exceeded / capacity / network ...)
+  };
+
+  function setAsrTag(text) {
+    var el = $('#asrTag');
+    if (el) el.textContent = text;
+  }
+
+  function sleep(ms) {
+    return new Promise(function (r) { setTimeout(r, ms); });
+  }
+
+  function cloudProbe() {
+    if (CLOUD.state !== 'unknown') return Promise.resolve(CLOUD.state);
+    if (CLOUD.probe) return CLOUD.probe;
+    if (/\.github\.io$/.test(location.hostname) || location.protocol === 'file:') {
+      CLOUD.state = 'off';
+      return Promise.resolve('off');
+    }
+    CLOUD.probe = new Promise(function (resolve) {
+      var done = false;
+      function finish(v) { if (done) return; done = true; CLOUD.state = v; resolve(v); }
+      try {
+        var xhr = new XMLHttpRequest();
+        xhr.open('GET', CLOUD_URL, true);
+        xhr.timeout = 7000;
+        xhr.onload = function () {
+          var ct = xhr.getResponseHeader('content-type') || '';
+          if (xhr.status === 405 || xhr.status === 204) return finish('on');
+          if (xhr.status === 200 && ct.indexOf('json') >= 0) {
+            try {
+              var d = JSON.parse(xhr.responseText || '{}');
+              if (d && d.service === 'simbang-ai') return finish('on');
+            } catch (e) { }
+          }
+          finish('off');
+        };
+        xhr.onerror = xhr.ontimeout = xhr.onabort = function () { finish('off'); };
+        xhr.send();
+      } catch (e) { finish('off'); }
+    });
+    return CLOUD.probe;
+  }
+
+  function cloudFailure(status, data) {
+    var code = (data && data.error) || ('http_' + status);
+    var err = new Error(code);
+    err.code = code;
+    err.status = status;
+    err.data = data || null;
+    return err;
+  }
+
+  /* multipart 로 보낸다. 응답 본문은 항상 JSON. 업로드 진행률·취소를 지원한다. */
+  function cloudPost(fd, opts) {
+    opts = opts || {};
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      var done = false;
+      CLOUD.xhr = xhr;
+      function end(fn, v) {
+        if (done) return;
+        done = true;
+        if (CLOUD.xhr === xhr) CLOUD.xhr = null;
+        fn(v);
+      }
+      try { xhr.open('POST', CLOUD_URL, true); } catch (e) { end(reject, cloudFailure(0, null)); return; }
+      xhr.timeout = opts.timeout || 180000;
+      if (xhr.upload && opts.onUpload) {
+        xhr.upload.onprogress = function (e) {
+          if (e && e.lengthComputable) opts.onUpload(e.loaded / e.total);
+        };
+      }
+      xhr.onload = function () {
+        var data = null;
+        try { data = JSON.parse(xhr.responseText || '{}'); } catch (e) { data = null; }
+        if (xhr.status >= 200 && xhr.status < 300 && data && data.ok !== false) return end(resolve, data);
+        end(reject, cloudFailure(xhr.status, data));
+      };
+      xhr.onerror = function () { var e = cloudFailure(0, null); e.code = 'network'; end(reject, e); };
+      xhr.ontimeout = function () { var e = cloudFailure(0, null); e.code = 'timeout'; end(reject, e); };
+      xhr.onabort = function () { var e = cloudFailure(0, null); e.code = 'cancelled'; end(reject, e); };
+      try { xhr.send(fd); } catch (e) { end(reject, cloudFailure(0, null)); }
+    });
+  }
+
+  function cloudQuota(e) {
+    return !!e && (e.code === 'quota_exceeded' || /quota/i.test(String(e.message || '')));
+  }
+
+  var B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+  /* Uint8Array → base64. btoa 는 3~4MB 를 한 번에 넘기면 느리거나 실패해서 직접 만든다. */
+  function bytesToBase64(u8) {
+    var out = [];
+    var chunk = [];
+    var i = 0;
+    var len = u8.length;
+    for (; i + 2 < len; i += 3) {
+      var n = (u8[i] << 16) | (u8[i + 1] << 8) | u8[i + 2];
+      chunk.push(B64_CHARS.charAt((n >> 18) & 63) + B64_CHARS.charAt((n >> 12) & 63) +
+        B64_CHARS.charAt((n >> 6) & 63) + B64_CHARS.charAt(n & 63));
+      if (chunk.length >= 8192) { out.push(chunk.join('')); chunk.length = 0; }
+    }
+    var rest = len - i;
+    if (rest === 1) {
+      var a = u8[i] << 16;
+      chunk.push(B64_CHARS.charAt((a >> 18) & 63) + B64_CHARS.charAt((a >> 12) & 63) + '==');
+    } else if (rest === 2) {
+      var b = (u8[i] << 16) | (u8[i + 1] << 8);
+      chunk.push(B64_CHARS.charAt((b >> 18) & 63) + B64_CHARS.charAt((b >> 12) & 63) +
+        B64_CHARS.charAt((b >> 6) & 63) + '=');
+    }
+    out.push(chunk.join(''));
+    return out.join('');
+  }
+
+  function wavBytes(pcm16, sampleRate) {
+    var dataLen = pcm16.length * 2;
+    var buf = new ArrayBuffer(44 + dataLen);
+    var v = new DataView(buf);
+    function str(off, s) { for (var i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); }
+    str(0, 'RIFF');
+    v.setUint32(4, 36 + dataLen, true);
+    str(8, 'WAVE');
+    str(12, 'fmt ');
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);              // PCM
+    v.setUint16(22, 1, true);              // mono
+    v.setUint32(24, sampleRate, true);
+    v.setUint32(28, sampleRate * 2, true); // byte rate
+    v.setUint16(32, 2, true);              // block align
+    v.setUint16(34, 16, true);             // bits
+    str(36, 'data');
+    v.setUint32(40, dataLen, true);
+    new Int16Array(buf, 44).set(pcm16);
+    return new Uint8Array(buf);
+  }
+
+  function toPcm16(f32) {
+    var out = new Int16Array(f32.length);
+    for (var i = 0; i < f32.length; i++) {
+      var s = f32[i];
+      if (s > 1) s = 1; else if (s < -1) s = -1;
+      out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+    return out;
+  }
+
+  /* 기기 안 엔진은 Float32 를 쓴다. 무료 AI 경로에서는 Int16 만 들고 있다가 필요할 때 되살린다. */
+  function localAudio() {
+    if (ASR.audio && ASR.audio.length) return ASR.audio;
+    if (!ASR.pcm16 || !ASR.pcm16.length) return new Float32Array(0);
+    var f = new Float32Array(ASR.pcm16.length);
+    for (var i = 0; i < f.length; i++) f[i] = ASR.pcm16[i] / 32768;
+    ASR.audio = f;
+    return f;
+  }
+
+  function cloudForm(fields) {
+    var fd = new FormData();
+    Object.keys(fields).forEach(function (k) { fd.append(k, fields[k]); });
+    return fd;
+  }
+
+  function chunkRange(i, total, len) {
+    var per = CLOUD_CHUNK_SEC * 16000;
+    var start = i * per;
+    return { start: start, end: Math.min(len, start + per) };
+  }
+
+  async function cloudTranscribeOne(pcm16, i, total, token) {
+    var bytes = wavBytes(pcm16, 16000);
+    var b64 = bytesToBase64(bytes);
+    var fd = cloudForm({ action: 'transcribe', part: String(i + 1), total: String(total), audio_b64: b64 });
+    return cloudPost(fd, { timeout: 120000 });
+  }
+
+  /* 90초씩 나눠 전사한다. 한 구간이 실패하면 1회 다시 시도하고, 그래도 실패하면 그 구간만 표시하고 계속한다. */
+  async function cloudTranscribeAll(token) {
+    var pcm = ASR.pcm16 || new Int16Array(0);
+    if (!pcm.length) throw new Error('녹음이 너무 짧습니다');
+    var per = CLOUD_CHUNK_SEC * 16000;
+    var total = Math.max(1, Math.ceil(pcm.length / per));
+    var parts = [];
+    var gaps = [];
+    var stopAt = total;
+
+    for (var i = 0; i < total; i++) {
+      if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
+      var pct = 6 + Math.round((i / total) * 84);
+      asrSet('run', '대화를 글자로 옮기고 있어요...', pct,
+        '(' + (i + 1) + '/' + total + ') 잠시만 기다려 주세요. 이 화면을 닫지 마세요.');
+
+      var range = chunkRange(i, total, pcm.length);
+      var piece = pcm.subarray(range.start, range.end);
+      var out = null;
+      var lastErr = null;
+      for (var attempt = 1; attempt <= 2 && !out; attempt++) {
+        if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
+        try {
+          out = await cloudTranscribeOne(piece, i, total, token);
+        } catch (e) {
+          lastErr = e;
+          if (e.code === 'cancelled' || token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
+          if (cloudQuota(e)) {
+            CLOUD.last = 'quota_exceeded';
+            var qerr = new Error('quota_exceeded');
+            qerr.code = 'quota_exceeded';
+            qerr.partial = parts.join('\n');
+            qerr.done = i;
+            qerr.total = total;
+            throw qerr;
+          }
+          if (attempt === 1) await sleep(900);
+        }
+      }
+      if (!out) {
+        gaps.push(i + 1);
+        CLOUD.last = (lastErr && lastErr.code) || 'chunk_failed';
+        continue;
+      }
+      if (out.text) parts.push(out.text);
+    }
+
+    return { text: parts.join('\n').trim(), gaps: gaps, total: total, stopAt: stopAt };
+  }
+
+  async function cloudSummarize(text) {
+    var fd = cloudForm({ action: 'summarize', transcript: text });
+    return cloudPost(fd, { timeout: 240000 });
+  }
+
+  function dialogueFromLines(lines) {
+    return lines.map(function (l) {
+      return (l.speaker === 'member' ? '성도' : '교역자') + ': ' + l.text;
+    }).join('\n');
+  }
+
+  function applyLines(lines, raw) {
+    if (lines && lines.length) {
+      state.lines = lines.map(function (l) {
+        return { id: ++state.seq, speaker: l.speaker === 'member' ? 'member' : 'minister', text: l.text };
+      });
+      state.loadedRaw = dialogueFromLines(state.lines);
+      $('#transcriptInput').value = state.loadedRaw;
+    } else if (!loadTranscript(raw)) {
+      return false;
+    } else {
+      $('#transcriptInput').value = raw;
+    }
+    $('#fileNext').disabled = false;
+    return true;
+  }
+
+  /* 무료 AI 한 건 처리. 성공하면 {applied:true}, 요약만 실패하면 {text} 를 돌려준다. */
+  async function cloudRun(token, fromRecord) {
+    var tr;
+    try {
+      tr = await cloudTranscribeAll(token);
+    } catch (e) {
+      if (e.code === 'quota_exceeded') {
+        // 지금까지 옮긴 구간은 그대로 살린다.
+        var partial = String(e.partial || '').trim();
+        var err = new Error('quota_exceeded');
+        err.code = 'quota_exceeded';
+        err.partial = partial;
+        err.done = e.done || 0;
+        err.total = e.total || 0;
+        throw err;
+      }
+      if (e.code === 'cancelled' || /멈췄/.test(String(e.message || ''))) throw new Error('멈췄습니다');
+      if (e.code === 'capacity' || e.code === 'timeout' || e.code === 'network' || e.code === 'http_503' || e.code === 'http_504') {
+        var fe = new Error('cloud_unavailable');
+        fe.code = e.code;
+        fe.fallbackLocal = true;
+        fe.note = (e.code === 'timeout' || e.code === 'network')
+          ? '무료 AI 서버에 연결하지 못해 이 기기 안 엔진으로 옮깁니다. (처음 한 번은 모델을 내려받느라 시간이 걸립니다.)'
+          : '무료 AI가 잠시 붐벼서 이 기기 안 엔진으로 이어서 옮깁니다.';
+        throw fe;
+      }
+      throw e;
+    }
+
+    var text = String(tr.text || '').trim();
+    if (!text) {
+      var noSpeech = new Error('말소리를 찾지 못했습니다');
+      noSpeech.gaps = tr.gaps;
+      throw noSpeech;
+    }
+    if (!applyLines(null, text)) throw new Error('옮긴 글에서 말을 찾지 못했습니다');
+
+    var note = [];
+    if (tr.gaps && tr.gaps.length) note.push(tr.gaps.length + '개 구간(' + tr.gaps.slice(0, 6).join(', ') + ')은 음성을 옮기지 못했습니다.');
+    if (fromRecord) { var rs = $('#recState'); if (rs) rs.textContent = '보고서 만드는 중'; }
+
+    asrSet('fix', '옮긴 글을 정식 보고서로 정리하고 있어요...', 93,
+      '성도님의 마음·기도제목·가족 소식을 빠뜨리지 않고 있습니다.');
+
+    var res = null;
+    try {
+      res = await cloudSummarize(text);
+    } catch (e) {
+      if (cloudQuota(e)) {
+        asrSet('run', '옮긴 글은 살렸습니다. 보고서는 기기 안 정리 도구로 만듭니다.', 95,
+          '오늘 무료 AI 사용량이 다 찼습니다. 아래 [전사문 직접 입력]으로 고쳐도 됩니다.');
+        return { text: text, note: note.join(' '), quotaSummary: true, gaps: tr.gaps };
+      }
+      note.push('무료 AI 정리에 실패해 기기 안 정리 도구로 초안을 만듭니다.');
+      return { text: text, note: note.join(' '), gaps: tr.gaps };
+    }
+
+    var rep = res && res.report;
+    if (!rep || !String(rep.s1 || '').trim()) {
+      note.push('무료 AI 정리 결과가 비어 기기 안 정리 도구로 초안을 만듭니다.');
+      return { text: text, note: note.join(' '), gaps: tr.gaps, lines: res && res.lines };
+    }
+
+    if (res.lines && res.lines.length) applyLines(res.lines, text);
+    applyDraft({ s1: rep.s1, s2: rep.s2, s3: rep.s3 }, false);
+    setEngine('cloud', 'done-ai');
+    showStep(3);
+    asrSet('done', '완성했습니다. 정식 문체의 세 칸 보고서가 준비됐습니다.', 100,
+      note.concat(['성도님의 마음·기도제목·가족 소식이 빠지지 않았는지 한 번만 확인해 주세요.']).join(' '));
+    toast('무료 AI로 ' + (tr.total > 1 ? tr.total + '구간을 옮기고 ' : '') + '보고서까지 만들었습니다.');
+    return { applied: true };
+  }
+
+  /* 기기 안 엔진(예전 방식). 무료 AI가 없거나 한도를 넘었을 때만 쓴다. */
+  async function localRun(token, note) {
+    setAsrTag('이 기기 안');
+    asrSet('load', '대화를 글자로 옮길 준비를 하고 있어요...', 3,
+      [note, IS_MOBILE ? '처음 한 번은 준비하느라 시간이 걸립니다. 화면을 닫지 마세요.' : ''].filter(Boolean).join(' '));
+    var pipe = await asrPipe();
+    if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
+    asrSet('run', '대화를 글자로 옮기고 있어요...', 30,
+      ASR.duration > 600 ? '이 기기 안에서 처리하므로 시간이 걸립니다. 화면을 닫지 마세요.' : '이어서 보고서까지 만듭니다.');
+    var out = await transcribeInBatches(pipe, token);
+    if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
+    var raw = (typeof out === 'string' ? out : String((out && out.text) || '')).trim();
+    ASR.audio = null;
+    ASR.pcm16 = null;
+    if (!raw) throw new Error('말소리를 찾지 못했습니다');
+    var fixed = correctTranscript(raw);
+    var text = fixed.text;
+    if (asrNoiseOnly(text)) throw new Error('말소리를 찾지 못했습니다');
+    var looped = asrRepeats(text);
+    if (looped) text = asrCollapse(text);
+    var short = text.replace(/\s/g, '').length < 8;
+    asrSet('fix', '잘못 들은 단어와 화자를 다듬고 있습니다.', 97, '');
+    var refined = await refineTranscript(text, token);
+    return { text: refined || text, hits: fixed.hits, looped: looped, refined: !!refined, short: short };
   }
 
   function autoTranscribe(blob, opts) {
@@ -1035,6 +1285,7 @@
     if (ASR.busy) {
       ASR.cancel = true;
       ASR.token++;
+      if (CLOUD.xhr) { try { CLOUD.xhr.abort(); } catch (e) {} }
       stopElapsed();
       stopStallWatch();
       setTimeout(function () { autoTranscribe(blob, opts); }, 500);
@@ -1051,8 +1302,11 @@
     var token = ++ASR.token;
 
     // 진행 박스는 파일을 올린 자리 바로 밑(녹음이면 녹음 카드 밑)으로 옮겨 붙인다.
+    showStep(2);
     asrMount(fromRecord ? '#recAsrSlot' : '#fileAsrSlot');
     asrShow(true);
+    if ($('#asrRetryBox')) $('#asrRetryBox').hidden = true;
+    if ($('#asrCancel')) $('#asrCancel').hidden = false;
     // 진행 박스가 화면 밖에 있으면 사용자는 아무 일도 안 일어난 줄 안다. 바로 보이게 끌어온다.
     try { $('#asrBox').scrollIntoView({ block: 'center', behavior: 'auto' }); } catch (e) {}
     $('#asrRetry').hidden = true;
@@ -1062,6 +1316,7 @@
     $('#asrModel').disabled = true;
     startElapsed();
     startStallWatch(token);
+    setAsrTag('확인 중');
     asrSet('load', fromPlayback
       ? '파일을 처음부터 다시 들으면서 글자로 옮길 준비를 하고 있습니다.'
       : (fromRecord ? '녹음을' : '올린 파일을') + ' 글자로 옮길 준비를 하고 있습니다.', null,
@@ -1072,11 +1327,9 @@
       $('#asrRetry').hidden = false;
       $('#asrManual').hidden = false;
       var hint = '파일은 그대로 있습니다. [다시 글자로 옮기기]를 누르거나, 2번 칸(글자로 옮긴 글)에 직접 적어 주세요.';
-      if (/메모리/.test(asrErrText(msg))) hint = '휴대폰 메모리가 부족했습니다. 방식에서 [빠르게]를 골라 다시 시도하거나, 파일을 나눠 올려 주세요.';
-      if (/도구를 내려받지|불러오지 못했/.test(asrErrText(msg))) hint = '인터넷 연결을 확인한 뒤 [다시 글자로 옮기기]를 눌러 주세요. 와이파이에서 처음 한 번만 내려받으면 됩니다.';
+      if (/메모리/.test(asrErrText(msg))) hint = '휴대폰 메모리가 부족했습니다. 파일을 나눠 올리거나 전사문을 붙여넣어 주세요.';
+      if (/도구를 내려받지|불러오지 못했/.test(asrErrText(msg))) hint = '인터넷 연결을 확인한 뒤 [다시 글자로 옮기기]를 눌러 주세요.';
       asrSet('fail', asrErrText(msg), 0, hint);
-      var st = $('#sttNote');
-      if (st && fromRecord) st.textContent = '자동 글자 변환이 끝나지 않았습니다. 직접 적어 넣어 주세요.';
     }
 
     var decoded = fromPlayback
@@ -1090,59 +1343,81 @@
 
     return decoded.then(function (decodedAudio) {
       if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
-      ASR.audio = decodedAudio.data;
       ASR.duration = decodedAudio.duration;
       if (ASR.duration < 1) throw new Error('녹음이 너무 짧습니다');
-      if (ASR.duration > 3600) throw new Error('녹음이 너무 길어 한 번에 옮기기 어렵습니다');
-      ASR.chunkTotal = chunkTotalFor(ASR.audio.length, 16000);
+      if (ASR.duration > CLOUD_MAX_SEC) throw new Error('녹음이 너무 길어 한 번에 옮기기 어렵습니다');
+      // 메모리를 아끼려고 바로 16비트로 바꾸고 Float32 는 버린다(1시간 녹음 기준 230MB → 115MB).
+      ASR.pcm16 = null;
+      try { ASR.pcm16 = toPcm16(decodedAudio.data); } catch (e) { ASR.pcm16 = null; }
+      ASR.audio = ASR.pcm16 ? null : decodedAudio.data;
       ASR.beat = Date.now();
-      asrSet('load', '글자 변환 도구를 준비하고 있습니다.', 2,
-        IS_MOBILE ? '휴대폰에서는 처음 한 번 내려받는 데 시간이 걸립니다. 화면을 닫지 마세요.' : '');
-      return asrPipe();
-    }).then(function (pipe) {
+      ASR.chunkTotal = chunkTotalFor((ASR.pcm16 ? ASR.pcm16.length : ASR.audio.length), 16000);
+      return cloudProbe();
+    }).then(function (route) {
       if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
-      asrSet('run', '음성을 듣고 글자로 옮기고 있습니다 — 0%', 30,
-        ASR.duration > 600 ? '녹음이 길어 시간이 걸립니다. 이 화면을 닫지 말고 기다려 주세요.' : '잠시만 기다리면 세 칸 보고서까지 만들어 집니다.');
-      if (fromRecord) { var rs = $('#recState'); if (rs) rs.textContent = '글자로 옮기는 중'; }
-      return transcribeInBatches(pipe, token);
-    }).then(function (out) {
-      if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
-      // 구간별 옮기기는 문자열을 돌려준다. 한 번에 넘길 때는 {text: ...}가 온다.
-      var raw = (typeof out === 'string' ? out : String((out && out.text) || '')).trim();
-      ASR.audio = null;   // 전사가 끝나면 디코딩 버퍼는 바로 버린다(메모리)
-      if (!raw) throw new Error('말소리를 찾지 못했습니다');
-      var fixed = correctTranscript(raw);
-      var text = fixed.text;
-      if (asrNoiseOnly(text)) throw new Error('말소리를 찾지 못했습니다');
-      var looped = asrRepeats(text);
-      if (looped) text = asrCollapse(text);
-      var short = text.replace(/\s/g, '').length < 8;
-      asrSet('fix', '잘못 들은 단어와 화자를 다듬고 있습니다.', 97, '');
-      return refineTranscript(text, token).then(function (refined) {
-        return { text: refined || text, hits: fixed.hits, looped: looped, refined: !!refined, short: short };
-      });
-    }).then(function (r) {
-      if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
-      if (!loadTranscript(r.text)) throw new Error('옮긴 글에서 말을 찾지 못했습니다');
-      $('#transcriptInput').value = r.text;
-      $('#fileNext').disabled = false;
-      $('#recNext').disabled = false;
-      $('#fileNextHint').textContent = '자동으로 옮긴 글을 확인하고 고칠 수 있습니다.';
-      var note = [];
-      if (r.hits) note.push('교회·심방 단어 ' + r.hits + '곳을 바로잡았습니다.');
-      if (r.refined) note.push('문장과 화자도 한 번 다듬었습니다.');
-      if (r.short) note.push('들린 말이 적습니다. 직접 보충해 주세요.');
-      if (r.looped) note.push('일부 구간은 소리가 불분명해 잘못 적혔을 수 있습니다.');
-      if (IS_MOBILE) note.push('정확도가 아쉬우면 방식에서 [정확하게]를 골라 다시 시도해 보세요.');
-      asrSet('done', '글자로 옮겼습니다. 이어서 세 칸 보고서를 만듭니다.', 100, note.join(' '));
-      $('#asrRetry').hidden = false;
-      $('#asrManual').hidden = true;
-      goDraft(false);
+      if (route === 'on') {
+        setAsrTag('무료 AI · Cloudflare');
+        return cloudRun(token, fromRecord).catch(function (e) {
+          if (token !== ASR.token || ASR.cancel || /멈췄/.test(String(e.message || ''))) throw e;
+          if (e.code === 'quota_exceeded') {
+            // 지금까지 옮긴 구간을 남기고 기기 엔진으로 이어 간다.
+            var partial = String(e.partial || '').trim();
+            var done = e.done || 0, total = e.total || 0;
+            var msg = '오늘 무료 AI 사용량이 다 찼습니다.';
+            if (partial && total) {
+              msg += ' ' + total + '구간 중 ' + done + '구간까지는 옮겨 두었습니다. 남은 구간을 이 기기 안 엔진으로 이어서 옮깁니다.';
+              if (!applyLines(null, partial)) throw new Error('옮긴 글에서 말을 찾지 못했습니다');
+            } else {
+              msg += ' 이 기기 안 엔진으로 처음부터 옮깁니다. 아래 [전사문 직접 입력]을 써도 됩니다.';
+            }
+            asrSet('load', msg, 5, '기기 엔진은 느리니, 이미 옮긴 글로 보고서를 먼저 만들려면 [멈추기]를 누르세요.');
+            return localRun(token, msg).then(function (r) {
+              return { local: r, partial: partial, gaps: null };
+            });
+          }
+          if (e.fallbackLocal) {
+            asrSet('load', e.note || '이 기기 안 엔진으로 옮깁니다.', 3, '');
+            return localRun(token, e.note).then(function (r) { return { local: r }; });
+          }
+          throw e;
+        });
+      }
+      setAsrTag('이 기기 안');
+      var staticNote = '이 주소에는 무료 AI 서버가 없어 이 기기 안 엔진으로 옮깁니다.';
+      asrSet('load', staticNote, 2, IS_MOBILE ? '처음 한 번은 모델을 내려받느라 시간이 걸립니다.' : '');
+      return localRun(token, staticNote).then(function (r) { return { local: r }; });
+    }).then(async function (res) {
+      if (!res) return;
+      if (res.applied) return;
+
+      if (res.local) {
+        var r = res.local;
+        if (!loadTranscript(r.text)) throw new Error('옮긴 글에서 말을 찾지 못했습니다');
+        $('#transcriptInput').value = r.text;
+        $('#fileNext').disabled = false;
+        var note = [];
+        if (r.hits) note.push('교회·심방 단어 ' + r.hits + '곳을 바로잡았습니다.');
+        if (r.refined) note.push('문장과 화자도 한 번 다듬었습니다.');
+        if (r.short) note.push('들린 말이 적습니다. 직접 보충해 주세요.');
+        if (r.looped) note.push('일부 구간은 소리가 불분명해 잘못 적혔을 수 있습니다.');
+        asrSet('done', '글자로 옮겼습니다. 이어서 세 칸 보고서를 만듭니다.', 100, note.join(' '));
+        $('#asrRetry').hidden = false;
+        $('#asrManual').hidden = true;
+        goDraft(false);
+        asrSet('done', '완성했습니다. 세 칸 보고서가 준비됐습니다.', 100,
+          (note.join(' ') ? note.join(' ') + ' ' : '') + '고칠 부분은 보고서에서 바로 수정하고, 화자를 바꾸려면 위의 [이전]을 누르세요.');
+        return;
+      }
+
+      // 무료 AI가 전사는 했지만 정리만 실패한 경우: 옮긴 글로 기기 안 정리 도구가 초안을 만든다.
+      if (!applyLines(res.lines || null, res.text || '')) throw new Error('옮긴 글에서 말을 찾지 못했습니다');
+      asrSet('fix', '옮긴 글로 세 칸 초안을 만들고 있습니다.', 97, res.note || '');
+      await goDraft(false);
       asrSet('done', '완성했습니다. 세 칸 보고서가 준비됐습니다.', 100,
-        (note.join(' ') ? note.join(' ') + ' ' : '') + '고칠 부분은 보고서에서 바로 수정하고, 화자를 바꾸려면 위의 [이전]을 누르세요.');
-      toast('자동 글자 변환과 세 칸 보고서가 끝났습니다.');
+        ((res.note ? res.note + ' ' : '') + '문장 더 다듬기(AI 윤문)로 정식 문체로 다시 다듬을 수 있습니다.'));
     }).catch(function (e) {
       var msg = String((e && e.message) || e || '');
+      if (window.__simbangDebug) console.error('[simbang]', msg, e && e.stack);
       if (token !== ASR.token || ASR.cancel || /멈췄/.test(msg)) {
         asrSet('fail', '자동 글자 변환을 멈췄습니다.', 0, '파일은 그대로 있습니다. 다시 시도하거나 직접 적어 넣으세요.');
         $('#asrRetry').hidden = false;
@@ -1171,131 +1446,6 @@
   }
 
   /* ------------------------------------------------------- lines & render */
-
-  function addLine(speaker, text, silent) {
-    var t = String(text || '').replace(/\s+/g, ' ').trim();
-    if (!t) return;
-    state.lines.push({ id: ++state.seq, speaker: speaker, text: t });
-    if (state.step === 1) renderLive();
-    if (state.step === 2) renderLines();
-    if (!silent && state.step === 1) {
-      $('#recNext').disabled = false;
-      $('#liveCount').textContent = state.lines.length + '줄';
-    }
-  }
-
-  function renderLive() {
-    var box = $('#liveLines');
-    if (!state.lines.length) {
-      box.innerHTML = '<p class="empty">아직 옮긴 글이 없습니다. 녹음을 시작하면 여기에 쌓입니다.</p>';
-      return;
-    }
-    box.innerHTML = '';
-    state.lines.slice(-40).forEach(function (l) {
-      var row = document.createElement('div');
-      row.className = 'live-line';
-      var who = document.createElement('span');
-      who.className = 'who' + (l.speaker === 'member' ? ' m' : '');
-      who.textContent = l.speaker === 'member' ? '성도' : '교역자';
-      var tx = document.createElement('span');
-      tx.textContent = l.text;
-      row.appendChild(who);
-      row.appendChild(tx);
-      box.appendChild(row);
-    });
-    box.scrollTop = box.scrollHeight;
-    $('#liveCount').textContent = state.lines.length + '줄';
-    $('#recNext').disabled = false;
-  }
-
-  function autoGrow(el) {
-    el.style.height = 'auto';
-    el.style.height = Math.min(240, el.scrollHeight) + 'px';
-  }
-
-  function renderLines() {
-    var list = $('#lineList');
-    list.innerHTML = '';
-    state.lines.forEach(function (l) {
-      var li = document.createElement('li');
-      li.className = 'line';
-      li.setAttribute('data-id', l.id);
-
-      var spk = document.createElement('button');
-      spk.type = 'button';
-      spk.className = 'spk ' + l.speaker;
-      spk.textContent = l.speaker === 'member' ? '성도' : '교역자';
-      spk.setAttribute('aria-pressed', l.speaker === 'member' ? 'true' : 'false');
-      spk.setAttribute('aria-label', '화자 바꾸기: 현재 ' + (l.speaker === 'member' ? '성도' : '교역자'));
-      spk.addEventListener('click', function () {
-        l.speaker = l.speaker === 'member' ? 'minister' : 'member';
-        spk.className = 'spk ' + l.speaker;
-        spk.textContent = l.speaker === 'member' ? '성도' : '교역자';
-        spk.setAttribute('aria-pressed', l.speaker === 'member' ? 'true' : 'false');
-        updateCounts();
-      });
-
-      var ta = document.createElement('textarea');
-      ta.value = l.text;
-      ta.rows = 1;
-      ta.spellcheck = false;
-      ta.setAttribute('aria-label', '발화 내용');
-      ta.addEventListener('input', function () {
-        l.text = ta.value;
-        autoGrow(ta);
-        updateCounts();
-      });
-      ta.addEventListener('focus', function () {
-        setTimeout(function () { autoGrow(ta); }, 0);
-      });
-
-      var del = document.createElement('button');
-      del.type = 'button';
-      del.className = 'del';
-      del.textContent = '×';
-      del.setAttribute('aria-label', '이 줄 삭제');
-      del.addEventListener('click', function () {
-        state.lines = state.lines.filter(function (x) { return x.id !== l.id; });
-        renderLines();
-      });
-
-      var quick = document.createElement('div');
-      quick.className = 'quick';
-      [['s1', '+사역'], ['s2', '+핵심'], ['s3', '+할일']].forEach(function (pair) {
-        var q = document.createElement('button');
-        q.type = 'button';
-        q.className = 'qbtn' + (isPinned(l.text, pair[0]) ? ' done' : '');
-        q.textContent = isPinned(l.text, pair[0]) ? '✓ 담김' : pair[1];
-        q.disabled = isPinned(l.text, pair[0]);
-        q.title = pair[1] === '+사역' ? '이 발화를 1. 실제로 한 사역에 담기'
-          : pair[1] === '+핵심' ? '이 발화를 2. 상대가 말한 핵심에 담기'
-          : '이 발화를 3. 다음에 할 일에 담기';
-        q.addEventListener('click', function () { addPin(l, pair[0], q); });
-        quick.appendChild(q);
-      });
-
-      li.appendChild(spk);
-      li.appendChild(ta);
-      li.appendChild(del);
-      li.appendChild(quick);
-      list.appendChild(li);
-      autoGrow(ta);
-    });
-    $('#lineEmpty').hidden = state.lines.length > 0;
-    updateCounts();
-  }
-
-  function updateCounts() {
-    var m = state.lines.filter(function (l) { return l.speaker === 'minister'; }).length;
-    var s = state.lines.length - m;
-    var chars = state.lines.reduce(function (a, l) { return a + l.text.length; }, 0);
-    $('#speakerCounts').textContent = '교역자 ' + m + ' · 성도 ' + s;
-    $('#kMin').textContent = m + '줄';
-    $('#kMem').textContent = s + '줄';
-    $('#kChars').textContent = chars + '자';
-  }
-
-  /* ---------------------------------------------------- transcript parsing */
 
   var MIN_LABEL_RE = /(목사|전도사|교역자|강도사|사모|선교사)/;
   var MEM_LABEL_RE = /(집사|권사|성도|형제|자매|장로)/;
@@ -1985,33 +2135,6 @@
       if (st === 'downloadable') best = 'downloadable';
     }
     if (!AI.onDevice) AI.onDeviceState = best;
-    renderAiStatus();
-  }
-
-  function renderAiStatus() {
-    var chip = $('#aiChip'), txt = $('#aiDetect');
-    if (!chip || !txt) return;
-    if (AI.onDeviceState === 'available') {
-      chip.className = 'ai-chip ok';
-      chip.textContent = '사용 가능';
-      txt.textContent = '브라우저에 들어 있는 AI로 문장을 먼저 다듬습니다. 내용은 기기 밖으로 나가지 않습니다.';
-    } else if (AI.onDeviceState === 'downloadable') {
-      chip.className = 'ai-chip';
-      chip.textContent = '모델 미설치';
-      txt.textContent = '브라우저 AI가 아직 준비되지 않아 이 앱에 들어 있는 정리 도구로 정리합니다.';
-    } else if (AI.onDeviceState === 'unavailable') {
-      chip.className = 'ai-chip off';
-      chip.textContent = '없음';
-      txt.textContent = '이 브라우저에는 AI가 들어 있지 않아, 이 앱에 들어 있는 정리 도구로 정리합니다.';
-    } else {
-      chip.className = 'ai-chip';
-      chip.textContent = '확인 중';
-      txt.textContent = '내장 AI를 확인하는 중…';
-    }
-    var sm = $('#aiSummaryState');
-    if (sm) {
-      sm.textContent = AI.onDeviceState === 'available' ? '브라우저 AI로 다듬기' : '기본: 이 기기 안 정리 도구';
-    }
   }
 
   async function runOnDevice(transcript) {
@@ -2074,25 +2197,232 @@
   }
 
   function setEngine(kind, status) {
-    var b = $('#engineBadge'), n = $('#engineNote');
-    if (!b || !n) return;
     AI.last = kind;
-    b.className = 'engine-badge' + (kind === 'local' ? '' : ' ai');
-    b.textContent = kind === 'ondevice' ? '브라우저 AI' : '기본 정리 도구';
-    if (status === 'busy') {
-      n.textContent = 'AI로 다듬는 중입니다. 로컬 초안을 먼저 표시했습니다. 결과가 오면 초안을 바꿉니다.';
-    } else if (status === 'failed') {
-      n.textContent = 'AI 정리를 쓰지 못해 로컬 초안을 유지했습니다. 필요하면 아래에서 다시 만들 수 있습니다.';
-    } else if (status === 'done-ai') {
-      n.textContent = 'AI가 정리한 초안입니다. 사실과 다른 부분은 그 자리에서 고치세요.';
-    } else {
-      n.textContent = '자동 초안입니다. 사실과 다른 부분은 그 자리에서 고치세요. 고친 내용이 그대로 복사됩니다.';
+    var n = $('#engineNote');
+    if (!n) return;
+    if (status === 'busy') n.textContent = '문장을 한 번 더 다듬는 중입니다...';
+    else if (status === 'failed') n.textContent = '문장을 다듬지 못했습니다. 그대로 써도 됩니다.';
+    else if (status === 'done-ai') n.textContent = '문장을 정리했습니다. 사실과 다른 부분만 고치시면 됩니다.';
+    else n.textContent = '고칠 곳이 없으면 그대로 복사하시면 됩니다.';
+  }
+
+  /* ------------------------------------------------ 로컬 초안 → 정식 문체
+   * 규칙 엔진은 사실을 살리려고 개조식(~나눔/~확인함)으로 만든다.
+   * 담임목사님께 올리는 보고서이므로 마지막에 서면체 문장으로 바꾼다.
+   */
+
+  var FORMAL_ENDS = [
+    [/아님$/, '아닙니다'],
+    [/있음$/, '있습니다'],
+    [/없음$/, '없습니다'],
+    [/나눔$/, '나누었습니다'],
+    [/읽음$/, '읽었습니다'],
+    [/전함$/, '전하였습니다'],
+    [/기도함$/, '기도하였습니다'],
+    [/권면함$/, '권면하였습니다'],
+    [/안내함$/, '안내하였습니다'],
+    [/축복함$/, '축복하였습니다'],
+    [/방문함$/, '방문하였습니다'],
+    [/요청함$/, '요청하셨습니다'],
+    [/확인함$/, '확인하였습니다'],
+    [/려고 함$/, '하려고 합니다'],
+    [/다고 함$/, '하였다고 합니다'],
+    [/임$/, '입니다'],
+    [/됨$/, '됩니다'],
+    [/림$/, '립니다'],
+    [/(하였|했)음$/, '$1습니다'],
+    [/함$/, '하였습니다'],
+    [/음$/, '습니다']
+  ];
+
+  function hasJong(word) {
+    var t = String(word || '').replace(/[^가-힣A-Za-z0-9]$/, '');
+    if (!t) return false;
+    var c = t.charCodeAt(t.length - 1);
+    if (c < 0xAC00 || c > 0xD7A3) return false;
+    return (c - 0xAC00) % 28 !== 0;
+  }
+  function withJosa(word, jong, noJong) {
+    return word + (hasJong(word) ? jong : noJong);
+  }
+
+  function formalEnd(sentence) {
+    var t = String(sentence || '').replace(/\s+/g, ' ').trim();
+    if (!t) return '';
+    for (var i = 0; i < FORMAL_ENDS.length; i++) {
+      if (FORMAL_ENDS[i][0].test(t)) return t.replace(FORMAL_ENDS[i][0], FORMAL_ENDS[i][1]);
     }
+    return t;
+  }
+
+  function isSentence(t) {
+    return /(습니다|입니다|합니다|됩니다|십니다|하셨습니다|였습니다|았습니다|었습니다)[.!?]?$/.test(String(t || '').trim());
+  }
+
+  function pastSentence(body) {
+    var t = formalEnd(String(body || '').replace(/[.!?…]+$/, '').trim());
+    if (!t) return '';
+    if (isSentence(t)) return t + (/[.!?]$/.test(t) ? '' : '.');
+    if (/(기|함|음|임)$/.test(t)) return t + '.';
+    return t + (/[가-힣]$/.test(t) ? '하였습니다.' : ' 하였습니다.');
+  }
+
+  function futureSentence(body) {
+    var t = formalEnd(String(body || '').replace(/[.!?…]+$/, '').trim());
+    if (!t) return '';
+    if (isSentence(t)) return t + (/[.!?]$/.test(t) ? '' : '.');
+    if (/하기로 함$/.test(t)) return t.replace(/하기로 함$/, '하기로 하였습니다.');
+    if (/기$/.test(t)) return t.slice(0, -1) + '겠습니다.';
+    if (/함$/.test(t)) return t.replace(/함$/, '하겠습니다.');
+    return t + (/[가-힣]$/.test(t) ? '하겠습니다.' : ' 하겠습니다.');
+  }
+
+  var QUOTE_ENDS = [
+    [/있었음$/, '있었다'], [/있음$/, '있다'], [/없었음$/, '없었다'], [/없음$/, '없다'],
+    [/아님$/, '아니다'], [/많음$/, '많다'], [/나눔$/, '나누었다'], [/읽음$/, '읽었다'],
+    [/전함$/, '전했다'], [/기도함$/, '기도했다'], [/권면함$/, '권면했다'], [/안내함$/, '안내했다'],
+    [/축복함$/, '축복했다'], [/방문함$/, '방문했다'], [/확인함$/, '확인했다'], [/요청함$/, '요청했다'],
+    [/였음$/, '였다'], [/았음$/, '았다'], [/었음$/, '었다'],
+    [/함$/, '한다'], [/됨$/, '된다'], [/림$/, '린다'], [/임$/, '이다'], [/음$/, '는다']
+  ];
+
+  function quoteEnd(item) {
+    var t = String(item || '').trim();
+    for (var i = 0; i < QUOTE_ENDS.length; i++) {
+      if (QUOTE_ENDS[i][0].test(t)) return t.replace(QUOTE_ENDS[i][0], QUOTE_ENDS[i][1]);
+    }
+    // 마지막 음절이 과거형(받침 ㅆ)이면 '음'만 떼고 '다'로 (예: 나아졌음 → 나아졌다, 했음 → 했다)
+    if (/음$/.test(t)) {
+      var prev = t.charCodeAt(t.length - 2);
+      if (prev >= 0xAC00 && prev <= 0xD7A3 && (prev - 0xAC00) % 28 === 20) {
+        return t.slice(0, -1) + '다';
+      }
+    }
+    return t;
+  }
+
+  function splitItems(body) {
+    return String(body || '')
+      .split(/\s*(?:·|\/|,|、| 그리고 )\s*/)
+      .map(function (x) { return x.replace(/\s*\(.*?\)\s*/g, ' ').trim(); })
+      .filter(Boolean);
+  }
+
+  function quoted(text) {
+    var t = String(text || '').trim().replace(/[.!?…]+$/, '');
+    return '‘' + t + '’';
+  }
+
+  function catLabel(tag, label) {
+    var s = String(tag || label || '').trim();
+    if (/기도/.test(s)) return '기도제목';
+    if (/마음|상황|어려움/.test(s)) return '마음·상황';
+    if (/가족|생활/.test(s)) return '가족·생활 소식';
+    if (/건강/.test(s)) return '건강';
+    if (/일|경제|직장/.test(s)) return '일·경제';
+    if (/감사|은혜/.test(s)) return '감사·은혜';
+    if (/교회/.test(s)) return '교회';
+    return s;
+  }
+
+  function heardSentence(tag, body) {
+    var cat = catLabel(tag);
+    var items = splitItems(body)
+      .map(function (x) { return x.replace(/\s*\(.*?\)\s*/g, ' ').trim(); })
+      .filter(function (x) { return x.replace(/\s/g, '').length > 1; });
+    if (!items.length) return '';
+    if (cat === '기도제목') {
+      var core = items.map(quoteEnd).join(' · ');
+      return '성도님은 ' + withJosa(core, '을', '를') + ' 기도제목으로 말씀하셨습니다.';
+    }
+    var tail = '';
+    if (cat === '마음·상황') tail = '마음의 어려움을 나누셨습니다';
+    else if (cat === '가족·생활 소식') tail = '가족과 생활 소식을 전하셨습니다';
+    else if (cat === '건강') tail = '건강 상태를 나누셨습니다';
+    else if (cat === '일·경제') tail = '일과 형편을 나누셨습니다';
+    else if (cat === '감사·은혜') tail = '감사와 은혜를 나누셨습니다';
+    else if (cat === '교회') tail = '교회 생활을 나누셨습니다';
+    var one = items.map(quoteEnd).join(' · ');
+    if (one.length > 170) one = one.slice(0, 168).replace(/[,·\s]+$/, '') + '…';
+    return quoted(one) + (tail ? '라고 하시며 ' + tail + '.' : '라고 말씀하셨습니다.');
+  }
+
+  function actSentence(label, body) {
+    var l = String(label || '').trim();
+    var b = String(body || '').trim();
+    if (!b && !l) return '';
+    var verse = /^([가-힣]{2,4}\s*\d{1,3}\s*장(?:\s*\d{1,3}\s*절)?)\s*[:：]?\s*(.*)$/.exec(b || l);
+    if (/말씀/.test(l) && verse) {
+      var ref = verse[1];
+      var quote = String(verse[2] || '').trim();
+      // 인용된 본문이 아니라 "읽고 나눔" 같은 설명이면 인용하지 않는다.
+      if (quote.replace(/\s/g, '').length < 12 || /^(말씀을|읽고|읽어|나누|나눔|전하)/.test(quote)) quote = '';
+      quote = quote.replace(/^(읽어\s?드리겠습니다|읽어\s?드릴게요|드리겠습니다|드릴게요|읽겠습니다)[.,\s]*/, '').replace(/^(말씀을\s*)?읽고\s*/, '').trim();
+      return ref + ' 말씀을 읽고' + (quote ? ' ' + quoted(quote) + ' 말씀을 나누었습니다.' : ' 나누었습니다.');
+    }
+    if (!l) return pastSentence(b);
+    if (/심방|방문/.test(l)) return pastSentence(b.replace(/^심방\s*—?\s*/, '')) || '심방하였습니다.';
+    if (/말씀/.test(l)) return b ? ('말씀을 읽고 ' + pastSentence(b)) : '말씀을 읽고 나누었습니다.';
+    if (/기도/.test(l)) return b ? (pastSentence(b).replace(/\.$/, '') + ' 함께 기도하였습니다.') : '함께 기도하였습니다.';
+    if (/권면|격려|위로/.test(l)) return (b ? quoted(quoteEnd(b)) + '라고 ' : '') + '권면하였습니다.';
+    if (/축복|안수/.test(l)) return '축복 기도로 마무리하였습니다.';
+    if (/안내/.test(l)) return b ? (pastSentence(b).replace(/\.$/, '') + ' 안내하였습니다.') : '일정을 안내하였습니다.';
+    if (/예배/.test(l)) return '찬송과 함께 예배하였습니다.';
+    return pastSentence(b || l);
+  }
+
+  function nextSentence(label, body) {
+    var l = String(label || '').trim();
+    var b = String(body || '').trim();
+    if (/중보기도/.test(l)) {
+      var items = splitItems(b).map(function (x) { return x.replace(/\s*\(.*?\)\s*/g, '').trim(); }).filter(Boolean);
+      if (items.length) return withJosa(items.join(' · '), '을', '를') + ' 중보기도 제목으로 계속 기도하겠습니다.';
+      return '말씀하신 기도제목으로 계속 중보기도하겠습니다.';
+    }
+    if (/마음|돌봄/.test(l)) {
+      return b ? futureSentence(b) : '다음 연락 때 마음 상태를 다시 살피겠습니다.';
+    }
+    return futureSentence(b || l);
+  }
+
+  function formalizeSection(text, sec) {
+    var rows = String(text || '').split('\n');
+    var out = [];
+    rows.forEach(function (line) {
+      var raw = line.replace(/^\s*[•·*\-]\s*/, '').trim();
+      if (!raw) return;
+      var tag = '';
+      var m = raw.match(/^\[([^\]]+)\]\s*(.*)$/);
+      if (m) { tag = m[1]; raw = m[2].trim(); }
+      var dash = raw.split(/\s+—\s+/);
+      var label = dash.length > 1 ? dash[0].trim() : '';
+      var body = dash.length > 1 ? dash.slice(1).join(' — ').trim() : raw;
+      if (/ \(물음\)$/.test(body)) {
+        out.push(quoted(body.replace(/ \(물음\)$/, '')) + '라고 여쭈었습니다.');
+        return;
+      }
+      var one = '';
+      if (sec === 2) one = heardSentence(tag || label, body);
+      else if (sec === 3) one = nextSentence(tag || label, body);
+      else one = actSentence(label, body);
+      if (one) out.push(one);
+    });
+    var joined = out.join('\n\n').replace(/\n{3,}/g, '\n\n').trim();
+    return joined;
+  }
+
+  function formalizeDraft(draft) {
+    return {
+      s1: formalizeSection(draft && draft.s1, 1),
+      s2: formalizeSection(draft && draft.s2, 2),
+      s3: formalizeSection(draft && draft.s3, 3)
+    };
   }
 
   async function goDraft(keepMeta) {
     if (!state.lines.length) { toast('발화가 없습니다. 한 줄 이상 추가해 주세요.'); return; }
-    var local = applyPins(analyze(state.lines));
+    var raw = analyze(state.lines);
+    var local = formalizeDraft(raw);
     applyDraft(local, keepMeta);
     showStep(3);
     setEngine('local', '');
@@ -2110,7 +2440,7 @@
         toast('AI 초안이 준비됐지만, 직접 고친 내용이 있어 그대로 두었습니다.');
         return;
       }
-      var merged = applyPins(mergeAiDraft(local, ai));
+      var merged = formalizeDraft(mergeAiDraft(raw, ai));
       applyDraft(merged, true);
       setEngine(engine.key, 'done-ai');
       toast(engine.label + '로 초안을 정리했습니다.');
@@ -2137,7 +2467,7 @@
     renderPreview();
     growReport();
     var hasAny = !!(state.report.s1.trim() || state.report.s2.trim() || state.report.s3.trim());
-    $('#copyBtn').disabled = !(hasAny && $('#reviewed').checked);
+    $('#copyBtn').disabled = !hasAny;
   }
 
   function growReport() {
@@ -2214,7 +2544,7 @@
     state.report.s1 = draft.s1;
     state.report.s2 = draft.s2;
     state.report.s3 = draft.s3;
-    $('#reviewed').checked = false;
+    $('#reviewed').checked = true;
     syncReport();
   }
 
@@ -2240,46 +2570,22 @@
 
   /* ------------------------------------------------------------ feedback */
 
-  function updateFb() {
-    var f = state.feedback;
-    $$('[data-fb]').forEach(function (b) {
-      var key = b.getAttribute('data-fb');
-      b.classList.toggle('on', f[key] === b.getAttribute('data-v'));
-    });
-    $('#fbCopy').disabled = !(f.input && f.speaker && f.fix);
-  }
-
-  function fbText() {
-    var f = state.feedback;
-    return '[심방 사역보고서 시험판 사용감]\n' +
-      '· 녹음·입력: ' + f.input + '\n' +
-      '· 화자 구분: ' + f.speaker + '\n' +
-      '· 초안 수정: ' + f.fix + '\n' +
-      '(심방 내용은 담기지 않았습니다)';
-  }
-
-  /* --------------------------------------------------------------- wipe */
-
   function destroyAll() {
     stopRecording({ discard: true });
-    stopStt();
     stopMeter();
     clearAudio();
     ASR.token++;
     ASR.cancel = true;
     ASR.audio = null;
+    ASR.pcm16 = null;
     ASR.duration = 0;
     ASR.blob = null;
     ASR.chunkDone = 0;
     ASR.chunkTotal = 1;
     ASR.busy = false;
-    asrShow(false);
-    asrSet('idle', '음성을 글자로 옮길 준비를 하고 있습니다.', 0, '');
-    if ($('#asrRetry')) $('#asrRetry').hidden = true;
-    if ($('#asrCancel')) $('#asrCancel').hidden = true;
+    var box = $('#asrBox');
+    if (box) { box.hidden = true; box.classList.remove('fail'); }
     AI.token++;
-    setEngine('local', '');
-    renderAiStatus();
     state.chunks = [];
     state.lines = [];
     state.seq = 0;
@@ -2288,42 +2594,28 @@
     state.copied = '';
     state.draft = { s1: '', s2: '', s3: '' };
     state.report = { name: '', date: '', form: '', minister: '', s1: '', s2: '', s3: '' };
-    state.pins = { s1: [], s2: [], s3: [] };
-    state.feedback = { input: '', speaker: '', fix: '' };
 
-    $('#lineList').innerHTML = '';
-    $('#liveLines').innerHTML = '<p class="empty">아직 옮긴 글이 없습니다. 녹음을 시작하면 여기에 쌓입니다.</p>';
-    $('#liveCount').textContent = '0줄';
-    $('#recClock').textContent = '00:00';
-    $('#recState').textContent = '대기 중';
-    $('#liveInterim').textContent = '';
-    $('#transcriptInput').value = '';
-    $('#txtInput').value = '';
-    $('#audioInput').value = '';
-
-    ['#fName', '#fMinister', '#s1', '#s2', '#s3'].forEach(function (sel) { $(sel).value = ''; });
-    $('#fForm').value = '';
-    $('#fDate').value = todayVal();
-    $('#reviewed').checked = false;
-    if ($('#pinSummary')) $('#pinSummary').textContent = '';
+    ['#fName', '#fMinister', '#s1', '#s2', '#s3'].forEach(function (sel) {
+      var el = $(sel);
+      if (el) el.value = '';
+    });
+    if ($('#fForm')) $('#fForm').value = '';
+    if ($('#fDate')) $('#fDate').value = todayVal();
+    if ($('#transcriptInput')) $('#transcriptInput').value = '';
+    if ($('#audioInput')) $('#audioInput').value = '';
+    if ($('#recClock')) $('#recClock').textContent = '00:00';
+    if ($('#copiedText')) $('#copiedText').textContent = '';
+    if ($('#asrRetryBox')) $('#asrRetryBox').hidden = true;
+    if ($('#asrRetry')) $('#asrRetry').hidden = true;
+    if ($('#asrCancel')) $('#asrCancel').hidden = false;
     state.report.date = todayVal();
-    syncReport();
-    $('#copiedText').textContent = '';
-    $('#c1').textContent = '0자';
-    $('#c2').textContent = '0자';
-    $('#c3').textContent = '0자';
-    $('#fbCopy').disabled = true;
-    updateFb();
+    state.report.name = '';
     setRecUi(false);
-    $('#recNext').disabled = true;
-    $('#fileNext').disabled = false;
-    $('#fileNextHint').textContent = '글자로 옮긴 글이나 녹음 파일 중 하나는 있어야 합니다.';
+    syncReport();
     showStep(1);
   }
 
   /* ---------------------------------------------------------------- pwa */
-
-  var installPrompt = null;
 
   function supportsServiceWorker() {
     if (!('serviceWorker' in navigator)) return false;
@@ -2343,384 +2635,205 @@
     else window.addEventListener('load', go, { once: true });
   }
 
-  function wireInstall() {
-    window.addEventListener('beforeinstallprompt', function (e) {
-      e.preventDefault();
-      installPrompt = e;
-      $('#installBtn').hidden = false;
-    });
-    $('#installBtn').addEventListener('click', function () {
-      if (!installPrompt) return;
-      installPrompt.prompt();
-      installPrompt.userChoice.then(function () {
-        installPrompt = null;
-        $('#installBtn').hidden = true;
-      }).catch(function () {
-        installPrompt = null;
-        $('#installBtn').hidden = true;
-      });
-    });
-    window.addEventListener('appinstalled', function () {
-      installPrompt = null;
-      $('#installBtn').hidden = true;
-    });
-  }
-
   /* --------------------------------------------------------------- wire */
 
   function wire() {
-    $$('.tab').forEach(function (t) {
-      t.addEventListener('click', function () { selectTab(t); });
-    });
-
-    // 녹음
-    $('#recBtn').addEventListener('click', function () {
-      if (state.recording) stopRecording(); else startRecording();
-    });
-    $('#recNext').addEventListener('click', function () {
-      if (state.recording) stopRecording();
-      showStep(2);
-    });
-    $('#sttToggle').addEventListener('change', function () {
-      state.sttOn = this.checked;
-      $('#sttPrivacy').hidden = !this.checked;
-      if (!this.checked) {
-        stopStt();
-        setSttNote('실시간 받아쓰기를 껐습니다. 녹음만 되고, 정지하면 기기 안에서 자동으로 글자로 옮깁니다.', false);
-      } else if (state.sttBlocked) {
-        setSttNote('받아쓰기가 이 브라우저에서 막혔습니다. 녹음은 계속됩니다.', true);
-      } else {
-        setSttNote('실시간 받아쓰기를 켰습니다. 인식 결과는 화자 구분 없이 쌓입니다.');
-        if (state.recording) startStt();
+    $('#recBtn').addEventListener('click', startRecording);
+    $('#recStop').addEventListener('click', function () { stopRecording(); });
+    $('#pickBtn').addEventListener('click', function () {
+      try { $('#audioInput').click(); } catch (e) {
+        toast('파일 창을 열지 못했습니다. 휴대폰의 파일 앱에서 녹음 파일을 찾아 주세요.');
       }
     });
 
-    // 파일
     $('#audioInput').addEventListener('change', function () {
       var f = this.files && this.files[0];
-      // 같은 파일을 다시 골라도 change가 나도록 비운다. 고른 파일 객체는 따로 잡아 두었다.
       this.value = '';
       if (!f) return;
       if (clearlyNotAudio(f)) {
-        toast('오디오 파일이 아닌 것 같습니다. 폰의 음성메모(.m4a)·mp3·wav 파일을 골라 주세요.');
+        toast('녹음 파일이 아닌 것 같습니다. 휴대폰의 녹음 파일을 골라 주세요.');
         return;
       }
       setAudio({ url: URL.createObjectURL(f), blob: f, name: f.name, size: f.size, mime: f.type || '' });
-      toast('파일을 올렸습니다. 기기 안에서 글자로 옮깁니다.');
       autoTranscribe(f, { from: 'file' });
     });
-    if ($('#audioPickBtn')) {
-      $('#audioPickBtn').addEventListener('click', function () {
-        try { $('#audioInput').click(); } catch (e) { toast('파일 창을 열지 못했습니다. 폰의 파일 앱에서 음성메모를 확인해 주세요.'); }
-      });
-    }
-    // 다시 들으며 옮기기 (아이폰 등에서 파일 소리를 바로 꺼내지 못할 때)
-    if ($('#asrPlayback')) {
-      $('#asrPlayback').addEventListener('click', function () {
-        var b = ASR.blob || (state.audio && state.audio.blob);
-        if (!b) { toast('먼저 녹음 파일을 올려 주세요.'); return; }
-        autoTranscribe(b, { from: 'playback' });
-      });
-    }
-    if ($('#asrManual')) {
-      $('#asrManual').addEventListener('click', function () {
-        var t = $('#transcriptInput');
-        if (!t) return;
-        try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
-        t.focus();
-        toast('여기에 직접 적거나 클로바노트 글을 붙여넣으면 보고서로 갑니다.');
-      });
-    }
-    // 자동 글자 변환 제어
-    $('#asrRetry').addEventListener('click', function () {
-      var b = ASR.blob || (state.audio && state.audio.blob);
-      if (!b) { toast('먼저 녹음 파일을 올려 주세요.'); return; }
-      var edited = ['s1', 's2', 's3'].some(function (k) { return $('#' + k).value !== state.draft[k]; });
-      if (edited) {
-        openModal({
-          title: '다시 글자로 옮길까요?',
-          body: '지금 보고서에 직접 고쳤거나 담은 내용이 새로 옮긴 글로 바뀝니다. 필요한 문장은 먼저 복사해 두세요.',
-          ok: '다시 옮기기',
-          onOk: function () { closeModal(); autoTranscribe(b, { from: 'retry' }); }
-        });
-        return;
-      }
-      autoTranscribe(b, { from: 'retry' });
-    });
-    $('#asrCancel').addEventListener('click', function () {
-      ASR.cancel = true;
-      ASR.token++;
-      asrSet('fail', '자동 글자 변환을 멈췄습니다.', 0, '녹음 파일은 그대로 있습니다. 다시 시도하거나 직접 적어 넣으세요.');
-      $('#asrRetry').hidden = false;
-    });
-    $('#asrModel').addEventListener('change', function () {
-      ASR.modelId = this.value === 'tiny' ? 'tiny' : 'base';
-      toast(this.value === 'tiny' ? '다음 변환은 빠른 방식으로 합니다.' : '다음 변환은 정확한 방식으로 합니다.');
-    });
 
-    $('#txtInput').addEventListener('change', function () {
-      var f = this.files && this.files[0];
-      this.value = '';
-      if (!f) return;
-      var reader = new FileReader();
-      reader.onload = function () {
-        $('#transcriptInput').value = String(reader.result || '');
-        $('#fileNext').disabled = false;
-        $('#fileNextHint').textContent = '전사문을 넣었습니다. 필요하면 위에서 고친 뒤 넘어가세요.';
-        toast('.txt를 불러왔습니다 (메모리에만).');
-      };
-      reader.readAsText(f, 'utf-8');
+    $('#pasteToggle').addEventListener('click', function () {
+      var p = $('#pastePanel');
+      p.hidden = !p.hidden;
+      if (!p.hidden) { try { $('#transcriptInput').focus(); } catch (e) { } }
     });
     $('#fileNext').addEventListener('click', function () {
       var raw = $('#transcriptInput').value.trim();
-      if (!raw && !state.audio) { toast('전사문을 붙여넣거나 녹음 파일을 올려 주세요.'); return; }
-      if (raw && raw !== state.loadedRaw) {
-        if (!loadTranscript(raw)) return;
-      }
-      showStep(2);
-    });
-
-    // 데모
-    $('#demoLoad').addEventListener('click', function () {
-      if (!loadTranscript(DEMO)) { toast('가상 대화를 불러오지 못했습니다.'); return; }
-      showStep(2);
-      toast('가상 대화 ' + state.lines.length + '줄을 불러왔습니다. 화자를 확인하세요.');
-    });
-
-    // step 2
-    $('#back1').addEventListener('click', function () { showStep(1); });
-    $('#addText').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addFromInput(); }
-    });
-    $('#addBtn').addEventListener('click', addFromInput);
-    $$('[data-add-speaker]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        state.addSpeaker = b.getAttribute('data-add-speaker');
-        $$('[data-add-speaker]').forEach(function (x) { x.classList.toggle('on', x === b); });
-        $('#addText').focus();
-      });
-    });
-    $('#draftBtn').addEventListener('click', function () {
-      if (!state.lines.length) { toast('발화가 없습니다. 한 줄 이상 추가해 주세요.'); return; }
+      if (!raw) { toast('심방 때 나눈 말을 붙여넣어 주세요.'); return; }
+      if (!loadTranscript(raw)) return;
       goDraft(false);
     });
 
-    // step 3
+    // 보고서 화면
     ['#fName', '#fDate', '#fForm', '#fMinister', '#s1', '#s2', '#s3'].forEach(function (sel) {
-      $(sel).addEventListener('input', syncReport);
-      $(sel).addEventListener('change', syncReport);
+      var el = $(sel);
+      if (!el) return;
+      el.addEventListener('input', syncReport);
+      el.addEventListener('change', syncReport);
     });
     $('#reviewed').addEventListener('change', syncReport);
-    $('#back2').addEventListener('click', function () { showStep(2); });
-    $('#printBtn').addEventListener('click', function () {
-      syncReport();
-      if (state.step !== 3) showStep(3);
-      setTimeout(function () {
-        try { window.print(); } catch (e) { toast('이 브라우저에서는 인쇄 창을 열 수 없습니다.'); }
-      }, 120);
+
+    $('#asrCancel').addEventListener('click', function () {
+      ASR.cancel = true;
+      ASR.token++;
+      if (CLOUD.xhr) { try { CLOUD.xhr.abort(); } catch (e) { } }
+      asrSet('fail', '멈췄습니다.', 0, '다시 하려면 [다시 해 보기]를 누르세요.');
+      if ($('#asrRetryBox')) $('#asrRetryBox').hidden = false;
+      if ($('#asrRetry')) $('#asrRetry').hidden = false;
+      if ($('#asrManual')) $('#asrManual').hidden = false;
+      if ($('#asrCancel')) $('#asrCancel').hidden = true;
     });
-    if ($('#printAgain')) {
-      $('#printAgain').addEventListener('click', function () {
-        showStep(3);
-        setTimeout(function () {
-          try { window.print(); } catch (e) { toast('이 브라우저에서는 인쇄 창을 열 수 없습니다.'); }
-        }, 120);
+    $('#asrRetry').addEventListener('click', function () {
+      var b = ASR.blob || (state.audio && state.audio.blob);
+      if (!b) { toast('녹음 파일이 없습니다.'); return; }
+      if ($('#asrRetryBox')) $('#asrRetryBox').hidden = true;
+      autoTranscribe(b, { from: 'retry' });
+    });
+    $('#asrPlayback').addEventListener('click', function () {
+      var b = ASR.blob || (state.audio && state.audio.blob);
+      if (!b) { toast('먼저 녹음 파일을 올려 주세요.'); return; }
+      autoTranscribe(b, { from: 'playback' });
+    });
+    $('#asrManual').addEventListener('click', function () {
+      showStep(1);
+      var p = $('#pastePanel');
+      if (p) p.hidden = false;
+      var t = $('#transcriptInput');
+      if (t) {
+        try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { }
+        try { t.focus(); } catch (e) { }
+      }
+      toast('여기에 직접 적거나 붙여넣으면 보고서로 갑니다.');
+    });
+    $('#asrModel').addEventListener('change', function () {
+      ASR.modelId = this.value === 'tiny' ? 'tiny' : 'base';
+    });
+
+    if ($('#polishBtn')) {
+      $('#polishBtn').addEventListener('click', async function () {
+        syncReport();
+        var r = state.report;
+        if (!(r.s1.trim() || r.s2.trim() || r.s3.trim())) { toast('먼저 보고서 내용을 적어 주세요.'); return; }
+        var btn = this;
+        var label = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = '문장을 다듬는 중…';
+        var current = { s1: r.s1, s2: r.s2, s3: r.s3 };
+        try {
+          var route = await cloudProbe();
+          if (route === 'on') {
+            var fd = cloudForm({
+              action: 'polish',
+              report: JSON.stringify(current),
+              transcript: String(state.loadedRaw || '').slice(0, 4000)
+            });
+            var out = await cloudPost(fd, { timeout: 150000 });
+            if (!out || !out.report || !String(out.report.s1 || '').trim()) throw new Error('empty');
+            applyDraft(out.report, true);
+            setEngine('cloud', 'done-ai');
+            toast('문장을 더 매끄럽게 다듬었습니다.');
+          } else {
+            applyDraft(formalizeDraft(current), true);
+            toast('이 기기 안에서 문장을 다듬었습니다.');
+          }
+        } catch (e) {
+          applyDraft(formalizeDraft(current), true);
+          if (cloudQuota(e)) toast('오늘 무료 사용량이 다 찼습니다. 기기 안에서 문장을 다듬었습니다.');
+          else if (e && e.code === 'cancelled') toast('문장 다듬기를 멈췄습니다.');
+          else toast('문장을 다듬지 못해 그대로 두었습니다.');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = label;
+        }
       });
     }
-    $('#redraftBtn').addEventListener('click', function () {
-      var edited = ['s1', 's2', 's3'].some(function (k) {
-        return $('#' + k).value !== state.draft[k];
-      });
-      if (edited) {
-        openModal({
-          title: '초안을 다시 만들까요?',
-          body: '직접 고친 세 칸 내용이 화자 기준 초안으로 바뀝니다. 필요한 문장은 먼저 복사해 두세요.',
-          ok: '다시 만들기',
-          onOk: function () { closeModal(); goDraft(true); }
-        });
-      } else {
-        goDraft(true);
-      }
-    });
+
     $('#copyBtn').addEventListener('click', function () {
       syncReport();
       var text = buildReport();
       copyText(text).then(function () {
         state.copied = text;
         showStep(4);
-        toast('보고서를 복사했습니다.');
+        toast('보고서를 복사했어요.');
       }).catch(function () {
-        toast('복사가 막혔습니다. 미리보기에서 직접 선택해 복사하세요.');
+        state.copied = text;
+        showStep(4);
+        toast('복사가 막혔습니다. 아래 글을 길게 눌러 복사해 주세요.');
       });
     });
-    $('#copyAgain').addEventListener('click', function () {
-      copyText(state.copied).then(function () { toast('다시 복사했습니다.'); })
-        .catch(function () { toast('복사가 막혔습니다.'); });
-    });
-    $('#back3').addEventListener('click', function () { showStep(3); });
 
-    // step 4 feedback
-    $$('[data-fb]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        state.feedback[b.getAttribute('data-fb')] = b.getAttribute('data-v');
-        updateFb();
+    $('#printBtn').addEventListener('click', function () {
+      syncReport();
+      if (state.step !== 3) showStep(3);
+      setTimeout(function () {
+        try { window.print(); } catch (e) { toast('인쇄 창을 열지 못했습니다.'); }
+      }, 150);
+    });
+    if ($('#printAgain')) {
+      $('#printAgain').addEventListener('click', function () {
+        showStep(3);
+        setTimeout(function () {
+          try { window.print(); } catch (e) { toast('인쇄 창을 열지 못했습니다.'); }
+        }, 150);
       });
-    });
-    $('#fbCopy').addEventListener('click', function () {
-      copyText(fbText()).then(function () { toast('사용감 문구를 복사했습니다. 내용은 담기지 않았습니다.'); })
-        .catch(function () { toast('복사가 막혔습니다.'); });
-    });
-
-    // wipe
-    $('#wipeBtn').addEventListener('click', function () {
-      openModal({
-        title: '원자료를 모두 삭제할까요?',
-        body: '녹음 파일·오디오 버퍼·전사문·세 칸 초안·복사본이 이 화면과 브라우저 메모리에서 즉시 사라집니다. 복사하지 않은 보고서는 되돌릴 수 없고, 저장된 사본은 없습니다.',
-        ok: '모두 삭제',
-        onOk: function () {
-          closeModal();
-          destroyAll();
-          toast('원자료를 모두 삭제했습니다. 저장된 사본은 없습니다.');
-        }
-      });
-    });
-    $('#modalCancel').addEventListener('click', closeModal);
-    $('#modalOk').addEventListener('click', function () {
-      var fn = $('#modal')._onOk;
-      if (typeof fn === 'function') fn();
-    });
-    $('#modal').addEventListener('click', function (e) {
-      if (e.target === this) closeModal();
-    });
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && !$('#modal').hidden) closeModal();
-    });
-
-    window.addEventListener('beforeunload', function (e) {
-      if (state.recording) {
-        e.preventDefault();
-        e.returnValue = '녹음 중입니다. 창을 닫으면 녹음이 사라집니다.';
-        return e.returnValue;
-      }
-      if (ASR.busy) {
-        e.preventDefault();
-        e.returnValue = '글자로 옮기는 중입니다. 창을 닫으면 지금까지 한 작업이 사라집니다.';
-        return e.returnValue;
-      }
-      if (state.lines.length || state.report.s1 || state.report.s2 || state.report.s3) {
-        e.preventDefault();
-        e.returnValue = '저장되지 않은 심방 자료가 있습니다. 창을 닫으면 사라집니다.';
-        return e.returnValue;
-      }
-    });
-
-    window.addEventListener('resize', function () { if (state.step === 3) growReport(); });
-    document.addEventListener('visibilitychange', function () {
-      if (!document.hidden && state.recording) lockScreen();
-    });
-  }
-
-  function pinLabel(key) {
-    return key === 's1' ? '1. 실제로 한 사역' : key === 's2' ? '2. 상대가 말한 핵심' : '3. 다음에 할 일';
-  }
-
-  function isPinned(text, key) {
-    var t = reportize(text);
-    return state.pins[key].some(function (x) { return x === t; });
-  }
-
-  function updatePinsUi() {
-    var n = state.pins.s1.length + state.pins.s2.length + state.pins.s3.length;
-    var el = $('#pinSummary');
-    if (el) el.textContent = n ? '담은 발화 ' + n + '개' : '';
-  }
-
-  function addPin(line, key, btn) {
-    var text = reportize(line.text);
-    if (!text) return;
-    if (isPinned(text, key)) return;
-    state.pins[key].push(text);
-    var field = $('#' + key);
-    var cur = field.value.replace(/\s+$/, '');
-    if (cur.indexOf(text.slice(0, 12)) < 0) {
-      field.value = (cur ? cur + '\n' : '') + '• ' + text;
     }
-    state.report[key] = field.value;
-    btn.classList.add('done');
-    btn.textContent = '✓ 담김';
-    btn.disabled = true;
-    updatePinsUi();
-    syncReport();
-    toast(pinLabel(key) + ' 칸에 담았습니다.');
-  }
 
-  function applyPins(draft) {
-    ['s1', 's2', 's3'].forEach(function (k) {
-      var list = state.pins[k] || [];
-      if (!list.length) return;
-      var base = String(draft[k] || '');
-      list.forEach(function (t) {
-        if (base.indexOf(t.slice(0, 12)) >= 0) return;
-        base = base ? base + '\n• ' + t : '• ' + t;
+    function startOver() {
+      var has = state.lines.length || state.report.s1 || state.report.s2 || state.report.s3;
+      if (has) {
+        openModal({
+          title: '다른 심방으로 새로 시작할까요?',
+          body: '지금 보고서와 녹음이 모두 지워집니다. 필요한 보고서는 먼저 복사해 두세요.',
+          ok: '지우고 새로 시작',
+          onOk: function () { closeModal(); destroyAll(); }
+        });
+      } else {
+        destroyAll();
+      }
+    }
+    if ($('#newBtn')) $('#newBtn').addEventListener('click', startOver);
+    if ($('#newBtn2')) $('#newBtn2').addEventListener('click', startOver);
+    if ($('#deleteBtn')) {
+      $('#deleteBtn').addEventListener('click', function () {
+        destroyAll();
+        toast('녹음과 글을 모두 지웠습니다.');
       });
-      draft[k] = base;
-    });
-    return draft;
+    }
+    if ($('#back2')) $('#back2').addEventListener('click', function () { showStep(1); });
+    if ($('#back3')) $('#back3').addEventListener('click', function () { showStep(3); });
+
+    var modal = $('#modal');
+    if (modal) {
+      $('#modalCancel').addEventListener('click', closeModal);
+      $('#modalOk').addEventListener('click', function () {
+        var fn = modal._onOk;
+        closeModal();
+        if (fn) fn();
+      });
+      modal.addEventListener('click', function (e) { if (e.target === modal) closeModal(); });
+    }
   }
-
-  function addFromInput() {
-    var el = $('#addText');
-    var t = el.value.trim();
-    if (!t) return;
-    addLine(state.addSpeaker, t, true);
-    el.value = '';
-    renderLines();
-    el.focus();
-  }
-
-  /* ---------------------------------------------------------------- demo */
-
-  var DEMO = [
-    '화자 1: 이렇게 집까지 찾아뵙게 되어서 반갑습니다. 요즘 몸은 좀 어떠세요?',
-    '화자 2: 목사님, 이렇게 찾아오셔서 어떻게 해요. 앉으세요.',
-    '화자 1: 지난번에 허리가 안 좋다고 하셨잖아요. 병원에는 다녀오셨어요?',
-    '화자 2: 지난주에 병원에 갔는데 허리 디스크가 조금 있다고 하더라고요. 물리치료를 다니고 있어요.',
-    '화자 1: 많이 불편하시겠어요. 통증은 좀 덜하세요?',
-    '화자 2: 앉아 있을 때는 괜찮은데 오래 서 있으면 다리가 저려요. 약을 먹으니까 조금 나아졌어요.',
-    '화자 1: 다행입니다. 혼자 계시니까 걱정이 많으실 것 같아요. 아드님 소식은 어떠세요?',
-    '화자 2: 아들이 올해 초에 회사를 그만두고 계속 준비한다고 하는데 아직 자리를 못 잡았어요. 그게 제일 마음에 걸립니다.',
-    '화자 2: 요즘은 아들 일 때문에 마음이 무겁고, 기도해도 마음이 잘 안 놓여요.',
-    '화자 1: 마음이 많이 무거우시겠습니다. 아드님이 어떤 일을 하고 싶어 하시는지 여쭤봐도 될까요?',
-    '화자 2: 전에 하던 설비 쪽 일을 다시 하고 싶은데 나이가 있으니까 쉽지 않다고 하더라고요.',
-    '화자 1: 가족들은 다들 지내시나요?',
-    '화자 2: 딸네 아이가 중학생인데 게임만 하고 공부를 안 해서 딸이 힘들어해요. 그것도 걱정입니다.',
-    '화자 1: 제가 아는 분 중에 그쪽 일 하시는 집사님이 계셔서 한번 여쭤볼게요. 그리고 기도제목으로 올려서 함께 기도하겠습니다.',
-    '화자 2: 정말 감사합니다. 목사님, 제 기도제목은 아들 취업이랑 제 허리 치료입니다.',
-    '화자 1: 네, 꼭 기도하겠습니다. 지금까지 살아오신 것도 하나님 은혜였고, 앞으로도 그 은혜가 있으실 거예요.',
-    '화자 1: 마태복음 11장 28절 말씀을 읽어 드릴게요. 수고하고 무거운 짐 진 자들아 다 내게로 오라 내가 너희를 쉬게 하리라.',
-    '화자 2: 이 말씀이 참 위로가 됩니다. 요즘 밤에 잠이 잘 안 와서 혼자 걱정을 많이 했거든요.',
-    '화자 1: 마음이 무거우실 때마다 이 말씀 붙드시고, 저한테도 편하게 연락 주세요. 제가 기도하고 또 오겠습니다.',
-    '화자 2: 네, 목사님 덕분에 마음이 많이 놓입니다. 교회 수요예배도 다시 나가 보려고요.',
-    '화자 1: 좋습니다. 제가 수요일 저녁에 교회에서 뵙고, 다음 주에는 다시 방문드리겠습니다. 함께 기도하겠습니다.',
-    '화자 2: 감사합니다. 바쁘신데 와 주셔서 정말 감사해요.'
-  ].join('\n');
 
   /* ---------------------------------------------------------------- init */
 
   function init() {
-    $('#fDate').value = todayVal();
-    state.report.date = $('#fDate').value;
-    initSttUi();
+    if ($('#fDate')) $('#fDate').value = todayVal();
+    state.report.date = $('#fDate') ? $('#fDate').value : todayVal();
     // 휴대폰은 무거운 모델(77MB)을 쓰다 메모리가 모자라는 일이 있어 가벼운 쪽을 기본으로 둔다.
     var startModel = IS_MOBILE ? 'tiny' : 'base';
     if ($('#asrModel')) $('#asrModel').value = startModel;
     ASR.modelId = startModel;
-    asrSet('idle', '음성을 글자로 옮길 준비를 하고 있습니다.', 0, '');
+    if ($('#asrBox')) $('#asrBox').hidden = true;
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(function () { if (state.step === 3) growReport(); });
     }
     wire();
-    wireInstall();
     registerShell();
     detectOnDevice();
     showStep(1);

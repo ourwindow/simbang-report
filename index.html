@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>심방 사역보고서 — 시험판</title>
-<meta name="description" content="심방 대화를 브라우저 안에서만 정리해 '실제로 한 사역 / 상대가 말한 핵심 / 다음에 할 일' 세 칸 보고서로 만드는 시험판. 녹음 파일을 올리면 기기 안에서 무료 음성인식으로 자동 전사하고, 녹음과 글은 서버로 보내지 않습니다.">
+<title>심방 사역보고서</title>
+<meta name="description" content="심방 녹음을 올리면 세 칸 사역보고서를 만들어 주는 앱. 녹음과 글은 보고서를 만든 뒤 바로 지웁니다.">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#F7F4EE">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,500 +16,201 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval' blob:; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; connect-src https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self' blob:; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval' blob:; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; connect-src 'self' blob: https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self' blob:; form-action 'none'; base-uri 'none'; object-src 'none'">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<header class="top">
-  <div class="wrap top-inner">
-    <div class="brand">
-      <h1>심방 사역보고서</h1>
-      <p class="sub">심방 후 5분, 세 칸 보고서 · <b>녹음과 글은 이 브라우저 안에만</b></p>
-    </div>
-    <div class="top-meta">
-      <span class="badge">시험판 v0.6</span>
-      <span class="badge quiet">서버로 안 보냄 · 저장 안 함</span>
-      <button class="badge install" id="installBtn" type="button" hidden>앱으로 설치</button>
-    </div>
-  </div>
-</header>
-
-<nav class="steps wrap" aria-label="진행 단계">
+<nav class="steps" aria-label="진행 단계">
   <ol>
-    <li data-step="1" class="on"><span class="num">1</span><span class="lbl">입력</span></li>
-    <li data-step="2"><span class="num">2</span><span class="lbl">화자 확인</span></li>
-    <li data-step="3"><span class="num">3</span><span class="lbl">보고서</span></li>
-    <li data-step="4"><span class="num">4</span><span class="lbl">복사 · 삭제</span></li>
+    <li data-step="1" class="on"><span class="lbl">녹음</span></li>
+    <li data-step="2"><span class="lbl">보고서</span></li>
+    <li data-step="3"><span class="lbl">저장</span></li>
   </ol>
 </nav>
 
-<main class="wrap" id="main">
+<main id="main">
 
-  <!-- ===================== STEP 1 ===================== -->
+  <!-- ===================== 1. 시작 / 녹음 ===================== -->
   <section class="step" id="step1">
-    <div class="lead">
-      <h2>심방 대화를 어떻게 가져올까요?</h2>
-      <p>세 가지 중 하나를 고르세요. 어느 쪽이든 파일과 글은 이 화면의 메모리에만 있고, 어디에도 저장되지 않습니다.</p>
+    <h1 class="big">심방 사역보고서</h1>
+    <p class="sub">녹음만 하면 보고서가 만들어집니다</p>
+
+    <div class="start-actions" id="startActions">
+      <button class="huge primary" id="recBtn" type="button">
+        <span class="ico">🎙️</span> 지금 바로 녹음 시작
+      </button>
+      <button class="huge" id="pickBtn" type="button">
+        <span class="ico">📁</span> 휴대폰 녹음 파일 올리기
+      </button>
+      <input type="file" id="audioInput" class="sr-only" aria-label="음성 녹음 파일 고르기"
+        accept="audio/*,audio/mp4,audio/x-m4a,audio/m4a,audio/aac,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/webm,audio/ogg,video/mp4,video/3gpp,.m4a,.m4b,.m4r,.mp4,.mp3,.wav,.wave,.aac,.ogg,.oga,.opus,.flac,.webm,.weba,.3gp,.amr,.caf,.aif,.aiff">
     </div>
 
-    <div class="tabs" role="tablist" aria-label="입력 방식">
-      <button class="tab on" role="tab" aria-selected="true" data-panel="panel-record" id="tab-record">
-        <span class="t-t">실시간 녹음</span>
-        <span class="t-s">바로 녹음하며 받아쓰기</span>
-      </button>
-      <button class="tab" role="tab" aria-selected="false" data-panel="panel-file" id="tab-file">
-        <span class="t-t">파일 올리기</span>
-        <span class="t-s">음성메모를 올리면 자동으로 글로</span>
-      </button>
-      <button class="tab" role="tab" aria-selected="false" data-panel="panel-demo" id="tab-demo">
-        <span class="t-t">가상 대화로 시험</span>
-        <span class="t-s">실제 심방 전에 1분 연습</span>
-      </button>
+    <!-- 녹음 중 -->
+    <div class="rec-live" id="recLive" hidden>
+      <p class="rec-label" id="recState">녹음 중입니다</p>
+      <p class="rec-time" id="recClock">00:00</p>
+      <div class="meter" id="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <button class="huge stop" id="recStop" type="button">⏹ 정지</button>
+      <p class="sub">정지하면 보고서를 자동으로 만듭니다</p>
     </div>
 
-    <!-- 실시간 녹음 -->
-    <div class="panel on" id="panel-record" role="tabpanel" aria-labelledby="tab-record">
-      <div class="rec-card">
-        <div class="rec-main">
-          <button id="recBtn" class="rec-btn" type="button">
-            <span class="rec-dot" aria-hidden="true"></span>
-            <span id="recBtnLabel">녹음 시작</span>
-          </button>
-          <div class="rec-side">
-            <div class="rec-clock" id="recClock" aria-live="off">00:00</div>
-            <div class="rec-state" id="recState">대기 중</div>
-            <div class="meter" id="meter" aria-hidden="true">
-              <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-            </div>
-          </div>
-        </div>
-        <div class="rec-note">
-          <p id="sttNote" class="note">실시간 받아쓰기 상태를 확인하는 중…</p>
-          <label class="switch" id="sttSwitchWrap" hidden>
-            <input type="checkbox" id="sttToggle" checked>
-            <span>브라우저 실시간 받아쓰기 사용</span>
+    <p class="tiny" id="pasteHint">이미 글로 적어 두셨다면 <button type="button" class="link" id="pasteToggle">글 붙여넣기</button></p>
+    <div class="paste" id="pastePanel" hidden>
+      <textarea id="transcriptInput" rows="8" placeholder="심방 때 나눈 말을 붙여넣으세요."></textarea>
+      <button class="btn primary" id="fileNext" type="button">이 글로 보고서 만들기</button>
+    </div>
+
+    <p class="privacy">녹음과 글은 보고서를 만든 뒤 바로 지웁니다.<br>어디에도 저장하지 않습니다.</p>
+  </section>
+
+  <!-- ===================== 2. 처리 중 ===================== -->
+  <section class="step" id="step2" hidden>
+    <div class="proc" id="asrBox" hidden>
+      <div class="proc-icon" aria-hidden="true">📝</div>
+      <h2 class="proc-title" id="procTitle">대화 내용을 보고서로 정리하고 있어요...</h2>
+      <div class="bar" id="asrBar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i id="asrFill"></i></div>
+      <p class="proc-sub" id="asrStatus"></p>
+      <p class="proc-note" id="asrNote"></p>
+      <p class="proc-time" id="asrElapsed"></p>
+
+      <div class="proc-actions" id="asrRetryBox" hidden>
+        <button class="huge" id="asrRetry" type="button">다시 해 보기</button>
+        <button class="huge" id="asrManual" type="button">직접 글 쓰기</button>
+        <button class="huge" id="asrPlayback" type="button" hidden>다시 들으며 옮기기</button>
+      </div>
+
+      <button type="button" class="link-danger" id="asrCancel">멈추기</button>
+
+      <span id="asrTag" class="sr-only"></span>
+      <select id="asrModel" class="sr-only" aria-hidden="true" tabindex="-1">
+        <option value="base">정확하게</option>
+        <option value="tiny">빠르게</option>
+      </select>
+    </div>
+    <div id="recAsrSlot"></div>
+    <div id="fileAsrSlot"></div>
+  </section>
+
+  <!-- ===================== 3. 보고서 ===================== -->
+  <section class="step" id="step3" hidden>
+    <h2 class="big">보고서가 완성됐어요</h2>
+    <p class="sub" id="engineNote">고칠 곳이 없으면 그대로 복사하시면 됩니다.</p>
+
+    <label class="field-big">
+      <span>누구 댁을 심방하셨나요?</span>
+      <input type="text" id="fName" placeholder="예: 김 집사님 댁" autocomplete="off">
+    </label>
+
+    <div class="actions-big">
+      <button class="huge primary" id="copyBtn" type="button">📋 보고서 복사하기</button>
+      <button class="huge" id="printBtn" type="button">🖨️ 인쇄 / PDF 저장</button>
+      <button class="huge ghost" id="newBtn" type="button">🔄 다른 심방 새로 만들기</button>
+    </div>
+
+    <div class="report-card" id="reportPreview" aria-live="polite">
+      <div class="rc-head">
+        <div class="rc-title">심방 사역보고서</div>
+        <div class="rc-rule"></div>
+      </div>
+      <dl class="rc-meta">
+        <div><dt>심방 일시</dt><dd id="rcDate">—</dd></div>
+        <div><dt>대&nbsp;&nbsp;상</dt><dd id="rcName">—</dd></div>
+        <div><dt>심방 형태</dt><dd id="rcForm">—</dd></div>
+        <div><dt>심&nbsp;방&nbsp;자</dt><dd id="rcMinister">—</dd></div>
+      </dl>
+      <section class="rc-sec">
+        <h3><span>1</span> 실제로 한 사역</h3>
+        <div class="rc-body" id="rcS1"></div>
+      </section>
+      <section class="rc-sec">
+        <h3><span>2</span> 상대가 말한 핵심</h3>
+        <div class="rc-body" id="rcS2"></div>
+      </section>
+      <section class="rc-sec">
+        <h3><span>3</span> 다음에 할 일</h3>
+        <div class="rc-body" id="rcS3"></div>
+      </section>
+    </div>
+
+    <details class="edit">
+      <summary>✏️ 내용 고치기</summary>
+      <div class="edit-body">
+        <div class="meta-grid">
+          <label class="field">
+            <span>심방 날짜</span>
+            <input type="date" id="fDate">
           </label>
-          <p class="note warn" id="sttPrivacy" hidden>
-            받아쓰기를 켜면 음성이 브라우저 제조사(예: Google)의 음성인식 서비스로 전달될 수 있습니다.
-            기기 밖으로 내보내지 않으려면 끄세요. 끄고 녹음을 정지하면 기기 안에서 자동 전사합니다.
-          </p>
-        </div>
-      </div>
-
-      <div id="recAsrSlot"></div>
-
-      <div class="live">
-        <div class="sec-head">
-          <h3>실시간 받아쓰기</h3>
-          <span class="muted" id="liveCount">0줄</span>
-        </div>
-        <div id="liveLines" class="live-lines">
-          <p class="empty">아직 옮긴 글이 없습니다. 녹음을 시작하면 여기에 쌓입니다.</p>
-        </div>
-        <p class="hint" id="liveInterim" aria-live="polite"></p>
-      </div>
-
-      <div class="actions">
-        <button class="btn primary" id="recNext" type="button" disabled>화자 확인으로</button>
-        <p class="hint">정지하면 기기 안에서 자동으로 글자로 옮기고 세 칸 보고서까지 만들어 줍니다. 녹음은 다시 재생해 확인할 수 있습니다.</p>
-      </div>
-    </div>
-
-    <!-- 파일 / 전사문 -->
-    <div class="panel" id="panel-file" role="tabpanel" aria-labelledby="tab-file" hidden>
-      <div class="grid-2">
-        <div class="box">
-          <div class="sec-head">
-            <h3>1. 녹음 파일</h3>
-            <span class="muted">.m4a .mp3 .wav</span>
-          </div>
-          <div class="drop" id="audioDrop">
-            <input type="file" id="audioInput" class="drop-input" aria-label="음성메모 파일 올리기"
-              accept="audio/*,audio/mp4,audio/x-m4a,audio/m4a,audio/aac,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/webm,audio/ogg,video/mp4,video/3gpp,.m4a,.m4b,.m4r,.mp4,.mp3,.wav,.wave,.aac,.ogg,.oga,.opus,.flac,.webm,.weba,.3gp,.amr,.caf,.aif,.aiff">
-            <span class="drop-t" id="dropTitle">음성메모 파일 올리기</span>
-            <span class="drop-s" id="dropSub">폰의 음성메모·녹음기 파일을 그대로. 이 브라우저 안에서만 재생됩니다.</span>
-          </div>
-          <p class="hint drop-fallback" id="dropFallback">여기를 눌러도 파일 창이 안 열리면 <button type="button" class="link-inline" id="audioPickBtn">파일 고르기</button>를 눌러 보세요.</p>
-          <div id="audioMeta" class="file-meta" hidden></div>
-          <div id="audioPlayerWrap" hidden>
-            <audio id="audioPlayer" controls preload="metadata"></audio>
-          </div>
-          <p class="hint">파일을 올리면 곧바로 자동으로 글자로 옮기고, 이어서 세 칸 보고서까지 만듭니다.</p>
-          <div id="fileAsrSlot">
-        <!-- 자동 글자 변환 -->
-        <div class="asr" id="asrBox" hidden>
-          <div class="sec-head">
-            <h3>자동 글자 변환 <span class="asr-tag">이 기기 안에서 · 무료</span></h3>
-            <span class="asr-chip" id="asrChip">준비 중</span>
-          </div>
-          <div class="asr-bar" id="asrBar" role="progressbar" aria-labelledby="asrStatus" aria-valuemin="0" aria-valuemax="100"><i id="asrFill"></i></div>
-          <p class="asr-state" id="asrStatus" aria-live="polite">음성을 글자로 옮길 준비를 하고 있습니다.</p>
-          <p class="asr-elapsed" id="asrElapsed" aria-live="off"></p>
-          <p class="asr-note" id="asrNote"></p>
-          <div class="asr-foot">
-            <label class="asr-model">
-              <span>방식</span>
-              <select id="asrModel">
-                <option value="base">정확하게 (조금 느림)</option>
-                <option value="tiny">빠르게 (조금 덜 정확)</option>
-              </select>
-            </label>
-            <div class="asr-actions">
-              <button class="btn" id="asrPlayback" type="button" hidden>다시 들으며 옮기기</button>
-              <button class="btn" id="asrCancel" type="button" hidden>멈추기</button>
-              <button class="btn" id="asrRetry" type="button" hidden>다시 글자로 옮기기</button>
-              <button class="btn" id="asrManual" type="button" hidden>전사문 직접 입력</button>
-            </div>
-          </div>
-          <p class="asr-fine">음성과 글자는 이 기기 밖으로 절대 나가지 않습니다. 처음 한 번만 글자 변환 도구를 준비하고, 그 다음부터는 바로 시작합니다.</p>
-          <details class="asr-tech">
-            <summary>자세한 정보</summary>
-            <ul>
-              <li>브라우저 안에서 도는 무료 음성인식 모델(Whisper)을 씁니다. 유료 음성인식 서비스로 보내지 않습니다.</li>
-              <li>준비하는 파일은 ‘정확하게’ 약 77MB, ‘빠르게’ 약 41MB입니다. 한 번 받으면 브라우저에 남아 다음에는 바로 시작합니다.</li>
-              <li>가능하면 기기 그래픽 가속(WebGPU), 안 되면 CPU(WASM)로 실행합니다.</li>
-              <li>너무 긴 녹음은 기기 메모리 때문에 실패할 수 있습니다. 그때는 파일을 나눠 올리거나 전사문을 붙여넣으세요.</li>
-            </ul>
-          </details>
-        </div>
-          </div>
+          <label class="field">
+            <span>심방 형태</span>
+            <select id="fForm">
+              <option value="">선택 안 함</option>
+              <option value="가정 심방">가정 심방</option>
+              <option value="병원 심방">병원 심방</option>
+              <option value="전화 심방">전화 심방</option>
+              <option value="카페·식당">카페·식당</option>
+              <option value="교회에서">교회에서</option>
+              <option value="기타">기타</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>심방한 사람</span>
+            <input type="text" id="fMinister" placeholder="예: 이○목사" autocomplete="off">
+          </label>
         </div>
 
-        <div class="box">
-          <div class="sec-head">
-            <h3>2. 글자로 옮긴 글</h3>
-            <span class="link-btn">.txt 올리기
-              <input type="file" id="txtInput" class="link-input" aria-label="글자 파일(.txt) 올리기" accept=".txt,text/plain,text/*">
-            </span>
-          </div>
-          <textarea id="transcriptInput" class="transcript-input" rows="9" placeholder="자동으로 옮긴 글이 여기에 채워집니다.
-필요하면 직접 고치거나, 클로바노트 등에서 복사한 글을 붙여넣어도 됩니다.
+        <label class="field block">
+          <span><b>1.</b> 실제로 한 사역</span>
+          <textarea id="s1" rows="6" spellcheck="false"></textarea>
+        </label>
+        <label class="field block">
+          <span><b>2.</b> 상대가 말한 핵심</span>
+          <textarea id="s2" rows="8" spellcheck="false"></textarea>
+        </label>
+        <label class="field block">
+          <span><b>3.</b> 다음에 할 일</span>
+          <textarea id="s3" rows="5" spellcheck="false"></textarea>
+        </label>
 
-예)
-화자 1: 오늘은 함께 기도하고 말씀 나누려고 왔어요.
-화자 2: 목사님, 제 요즘 허리가 안 좋아서 병원에 다녀요."></textarea>
-          <p class="hint">한 줄에 한 사람 발화. <b>화자 1:</b>, <b>목사님:</b>, <b>김 집사:</b> 처럼 이름표가 있으면 화자를 자동으로 추정합니다. 이름표가 없어도 문장으로 추정합니다.</p>
-          <p class="hint">클로바노트처럼 <b>화자 1</b> / <b>00:12</b> 가 따로 줄로 붙는 형식도 인식합니다.</p>
-        </div>
-      </div>
-
-      <div class="actions">
-        <button class="btn primary" id="fileNext" type="button">화자 확인으로</button>
-        <p class="hint" id="fileNextHint">글자로 옮긴 글이나 녹음 파일 중 하나는 있어야 합니다.</p>
-      </div>
-    </div>
-
-    <!-- 가상 대화 -->
-    <div class="panel" id="panel-demo" role="tabpanel" aria-labelledby="tab-demo" hidden>
-      <div class="box">
-        <h3>가상 심방 대화</h3>
-        <p class="body-p">실제 심방 전에 아이폰·안드로이드에서 <b>불러오기 → 화자 확인 → 초안 → 복사 → 삭제</b>까지 1분 안에 확인해 보세요. 아래 대화는 실제 인물·내용과 무관한 예시입니다.</p>
-        <pre class="demo-pre">화자 1: 이렇게 집까지 찾아뵙게 되어서 반갑습니다. 요즘 몸은 좀 어떠세요?
-화자 2: 목사님, 지난주에 병원에 갔는데 허리 디스크가 조금 있다고 하더라고요.
-화자 2: 요즘은 아들 일 때문에 마음이 무겁고, 기도해도 마음이 잘 안 놓여요.
-화자 2: 딸네 아이가 중학생인데 게임만 하고 공부를 안 해서 딸이 힘들어해요.
-화자 1: 마태복음 11장 28절 말씀을 읽어 드릴게요. 함께 기도하겠습니다.
-화자 2: 목사님, 제 기도제목은 아들 취업이랑 제 허리 치료입니다.</pre>
-        <p class="hint">전체 22줄이 들어 있습니다. 한 줄은 일부러 화자 추정이 헷갈리게 섞여 있으니, 확인 화면에서 직접 바꿔 보세요.</p>
-        <button class="btn primary" id="demoLoad" type="button">가상 대화 불러오기</button>
-      </div>
-    </div>
-
-    <div class="privacy-strip">
-      <b>이 앱이 하지 않는 일</b>
-      <span>내 음성 보내기</span><span>계정 로그인</span><span>브라우저에 저장하기</span><span>유료 AI 호출</span>
-    </div>
-
-    <details class="ai-box" id="aiBox">
-      <summary>정리 도구 <span class="muted" id="aiSummaryState">기본: 이 앱에 들어 있는 정리 도구</span></summary>
-      <div class="ai-body">
-        <div class="ai-row">
-          <div>
-            <div class="ai-title">브라우저에 들어 있는 AI</div>
-            <p class="hint" id="aiDetect">확인하는 중…</p>
-          </div>
-          <span class="ai-chip" id="aiChip">확인 중</span>
-        </div>
-        <p class="hint ai-foot">글자로 옮긴 내용은 이 앱에 들어 있는 정리 도구가 먼저 세 칸 보고서로 정리합니다. 브라우저에 AI가 준비돼 있으면 그것으로 문장을 한 번 더 다듬습니다. 둘 다 비용 0원이고, 내용은 기기 밖으로 나가지 않습니다.</p>
+        <button class="btn" id="polishBtn" type="button">문장 더 다듬기</button>
+        <p class="tiny">고친 뒤 한 번 더 누르면 문장만 매끄럽게 다듬습니다.</p>
       </div>
     </details>
+
+    <span id="c1" class="sr-only"></span>
+    <span id="c2" class="sr-only"></span>
+    <span id="c3" class="sr-only"></span>
+    <input type="checkbox" id="reviewed" class="sr-only" checked tabindex="-1">
+    <button id="back2" class="sr-only" type="button">입력으로</button>
   </section>
 
-  <!-- ===================== STEP 2 ===================== -->
-  <section class="step" id="step2" hidden>
-    <div class="lead">
-      <h2>화자를 확인하세요</h2>
-      <p>각 줄의 <b>교역자 / 성도</b>를 눌러 바꿀 수 있습니다. 자동 추정이므로 섞인 부분은 직접 고쳐 주세요. 글자는 그 자리에서 수정할 수 있습니다.</p>
-      <p class="lead-sub">보고서에 꼭 넣을 줄은 <b>[+사역] [+핵심] [+할일]</b>을 눌러 담아 두세요. 초안을 만들 때 해당 칸에 함께 들어갑니다.</p>
-    </div>
-
-    <div class="review-layout">
-      <div class="review-main">
-        <div class="sec-head">
-          <h3>글자로 옮긴 말</h3>
-          <span class="counts" id="speakerCounts">교역자 0 · 성도 0</span>
-        </div>
-
-        <div id="audioReview" class="audio-review" hidden>
-          <div>
-            <div class="ar-title">녹음 검수</div>
-            <div class="ar-sub" id="audioReviewMeta"></div>
-          </div>
-          <audio id="audioReviewPlayer" controls preload="metadata"></audio>
-        </div>
-
-        <ul class="lines" id="lineList"></ul>
-        <p class="empty" id="lineEmpty" hidden>옮긴 말이 없습니다. 아래에서 직접 추가하거나, 이전 단계에서 글자를 넣어 주세요.</p>
-
-        <div class="add-row">
-          <div class="seg" role="group" aria-label="추가할 발화의 화자">
-            <button type="button" class="seg-btn on" data-add-speaker="minister">교역자</button>
-            <button type="button" class="seg-btn" data-add-speaker="member">성도</button>
-          </div>
-          <input type="text" id="addText" placeholder="들은 대로 한 줄 입력 (Enter)" autocomplete="off">
-          <button type="button" class="btn" id="addBtn">추가</button>
-        </div>
-      </div>
-
-      <aside class="review-side">
-        <div class="box tight">
-          <h3>확인 요령</h3>
-          <ul class="tips">
-            <li>인사·기도·말씀·권면은 대부분 <b>교역자</b>입니다.</li>
-            <li>기도제목·상황·고민·감사는 <b>성도</b>입니다.</li>
-            <li>녹음을 들으며 비어 있는 줄은 직접 추가하세요.</li>
-          </ul>
-        </div>
-        <div class="box tight">
-          <h3>지금 상태</h3>
-          <dl class="kv">
-            <dt>교역자</dt><dd id="kMin">0줄</dd>
-            <dt>성도</dt><dd id="kMem">0줄</dd>
-            <dt>글자</dt><dd id="kChars">0자</dd>
-          </dl>
-        </div>
-      </aside>
-    </div>
-
-    <div class="actions">
-      <button class="btn" id="back1" type="button">이전</button>
-      <span class="muted" id="pinSummary"></span>
-      <button class="btn primary" id="draftBtn" type="button">세 칸 초안 만들기</button>
-    </div>
-  </section>
-
-  <!-- ===================== STEP 3 ===================== -->
-  <section class="step" id="step3" hidden>
-    <div class="lead">
-      <h2>세 칸 보고서 <span class="engine-badge" id="engineBadge" title="지금 초안을 만든 도구">기본 정리 도구</span></h2>
-      <p id="engineNote">자동 초안입니다. 사실과 다른 부분은 그 자리에서 고치세요. 고친 내용이 그대로 복사됩니다.</p>
-      <p class="lead-sub">화자가 섞였다면 <b>이전</b>을 눌러 교역자·성도를 바로잡은 뒤 다시 만들 수 있습니다.</p>
-    </div>
-
-    <div class="meta-grid">
-      <label class="field">
-        <span>심방 일시</span>
-        <input type="date" id="fDate">
-      </label>
-      <label class="field">
-        <span>대상 (성도명 / 가정)</span>
-        <input type="text" id="fName" placeholder="예: 김○집사 가정" autocomplete="off">
-      </label>
-      <label class="field">
-        <span>심방 형태</span>
-        <select id="fForm">
-          <option value="">선택 안 함</option>
-          <option value="가정 심방">가정 심방</option>
-          <option value="병원 심방">병원 심방</option>
-          <option value="전화 심방">전화 심방</option>
-          <option value="카페·식당">카페·식당</option>
-          <option value="교회에서">교회에서</option>
-          <option value="기타">기타</option>
-        </select>
-      </label>
-      <label class="field">
-        <span>심방자 (교역자)</span>
-        <input type="text" id="fMinister" placeholder="예: 이○목사" autocomplete="off">
-      </label>
-    </div>
-
-    <div class="report-grid">
-      <div class="sec-card">
-        <div class="sec-head">
-          <h3><span class="no">1</span> 실제로 한 사역</h3>
-          <span class="muted" id="c1">0자</span>
-        </div>
-        <p class="sec-hint">기도 · 말씀 · 권면 · 심방한 내용</p>
-        <textarea id="s1" rows="7" spellcheck="false"></textarea>
-      </div>
-      <div class="sec-card">
-        <div class="sec-head">
-          <h3><span class="no">2</span> 상대가 말한 핵심</h3>
-          <span class="muted" id="c2">0자</span>
-        </div>
-        <p class="sec-hint">기도제목 · 마음의 어려움 · 가족·생활 소식</p>
-        <textarea id="s2" rows="8" spellcheck="false"></textarea>
-      </div>
-      <div class="sec-card">
-        <div class="sec-head">
-          <h3><span class="no">3</span> 다음에 할 일</h3>
-          <span class="muted" id="c3">0자</span>
-        </div>
-        <p class="sec-hint">후속 심방 · 연락 · 중보기도 · 교회 연계</p>
-        <textarea id="s3" rows="6" spellcheck="false"></textarea>
-      </div>
-    </div>
-
-    <div class="under-grid">
-      <div class="report-card" id="reportPreview" aria-live="polite">
-        <div class="rc-head">
-          <div class="rc-title">심방 사역보고서</div>
-          <div class="rc-rule"></div>
-        </div>
-        <dl class="rc-meta">
-          <div><dt>심방 일시</dt><dd id="rcDate">—</dd></div>
-          <div><dt>대&nbsp;&nbsp;상</dt><dd id="rcName">—</dd></div>
-          <div><dt>심방 형태</dt><dd id="rcForm">—</dd></div>
-          <div><dt>심&nbsp;방&nbsp;자</dt><dd id="rcMinister">—</dd></div>
-        </dl>
-        <section class="rc-sec">
-          <h4><span>1</span> 실제로 한 사역</h4>
-          <div class="rc-body" id="rcS1"></div>
-        </section>
-        <section class="rc-sec">
-          <h4><span>2</span> 상대가 말한 핵심</h4>
-          <div class="rc-body" id="rcS2"></div>
-        </section>
-        <section class="rc-sec">
-          <h4><span>3</span> 다음에 할 일</h4>
-          <div class="rc-body" id="rcS3"></div>
-        </section>
-      </div>
-      <div class="box tight no-print">
-        <h3>초안 손보기</h3>
-        <p class="body-p small">화자를 고친 뒤 초안을 다시 만들 수 있습니다. 직접 고친 글은 사라지니 필요한 부분은 복사해 두세요.</p>
-        <button class="btn" id="redraftBtn" type="button">화자 기준으로 초안 다시 만들기</button>
-        <p class="body-p small">이 미리보기가 그대로 보고서 양식으로 복사되고 인쇄됩니다.</p>
-      </div>
-    </div>
-
-    <div class="copy-bar">
-      <label class="confirm">
-        <input type="checkbox" id="reviewed">
-        <span>옮긴 글과 초안을 검토했습니다</span>
-      </label>
-      <p class="print-hint" id="printHint">PDF로 저장하려면 <b>PDF 저장 / 인쇄</b>를 누르고, 인쇄 창에서 대상을 <b>PDF로 저장</b>(아이폰은 ‘PDF로 내보내기’)으로 고르세요. A4 보고서 양식으로 저장됩니다.</p>
-      <div class="copy-actions">
-        <button class="btn" id="back2" type="button">이전</button>
-        <button class="btn" id="printBtn" type="button" title="인쇄 창에서 대상을 PDF로 저장으로 고르면 A4 PDF로 저장됩니다.">PDF 저장 / 인쇄</button>
-        <button class="btn primary big" id="copyBtn" type="button" disabled>보고서 복사하기</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- ===================== STEP 4 ===================== -->
+  <!-- ===================== 4. 복사 완료 ===================== -->
   <section class="step" id="step4" hidden>
-    <div class="lead">
-      <h2>복사했습니다</h2>
-      <p>보고서는 클립보드에 있습니다. 카톡·교회 행정 보고에 붙여넣으세요. 아래에서 원자료를 지우면 이 화면에는 아무것도 남지 않습니다.</p>
+    <h2 class="big">복사했어요</h2>
+    <p class="sub">카톡이나 문자에 그대로 붙여넣으세요.</p>
+
+    <div class="actions-big">
+      <button class="huge primary" id="newBtn2" type="button">🔄 다른 심방 새로 만들기</button>
+      <button class="huge ghost" id="deleteBtn" type="button">🗑️ 녹음·글 모두 지우기</button>
     </div>
 
-    <div class="grid-2">
-      <div class="box">
-        <div class="sec-head">
-          <h3>복사된 보고서</h3>
-          <div class="head-tools">
-            <button class="link-btn" id="printAgain" type="button">PDF 저장 / 인쇄</button>
-            <button class="link-btn" id="copyAgain" type="button">다시 복사</button>
-          </div>
-        </div>
-        <pre class="copied" id="copiedText"></pre>
-      </div>
-
-      <div class="box">
-        <div class="sec-head">
-          <h3>사용감 3문항</h3>
-          <span class="muted">선택만 · 내용 없음</span>
-        </div>
-        <p class="body-p small">심방 내용은 담기지 않습니다. 개선에만 쓰는 짧은 의견입니다.</p>
-
-        <div class="fb">
-          <div class="fb-q">
-            <div class="fb-t">1. 녹음·입력은 어땠나요?</div>
-            <div class="seg" role="group" aria-label="녹음·입력 평가">
-              <button type="button" class="seg-btn" data-fb="input" data-v="편했어요">편했어요</button>
-              <button type="button" class="seg-btn" data-fb="input" data-v="보통">보통</button>
-              <button type="button" class="seg-btn" data-fb="input" data-v="불편했어요">불편했어요</button>
-            </div>
-          </div>
-          <div class="fb-q">
-            <div class="fb-t">2. 화자가 잘 나뉘었나요?</div>
-            <div class="seg" role="group" aria-label="화자 구분 평가">
-              <button type="button" class="seg-btn" data-fb="speaker" data-v="잘 나뉨">잘 나뉨</button>
-              <button type="button" class="seg-btn" data-fb="speaker" data-v="조금 고침">조금 고침</button>
-              <button type="button" class="seg-btn" data-fb="speaker" data-v="많이 고침">많이 고침</button>
-            </div>
-          </div>
-          <div class="fb-q">
-            <div class="fb-t">3. 초안은 얼마나 고쳤나요?</div>
-            <div class="seg" role="group" aria-label="초안 수정 정도">
-              <button type="button" class="seg-btn" data-fb="fix" data-v="거의 그대로">거의 그대로</button>
-              <button type="button" class="seg-btn" data-fb="fix" data-v="조금 고침">조금 고침</button>
-              <button type="button" class="seg-btn" data-fb="fix" data-v="많이 고침">많이 고침</button>
-            </div>
-          </div>
-          <button class="btn" id="fbCopy" type="button" disabled>피드백 문구 복사</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="danger-zone">
-      <div>
-        <h3>원자료 삭제</h3>
-        <p class="body-p small">녹음·오디오·옮긴 글·세 칸 초안·복사본을 이 화면과 브라우저 메모리에서 바로 지웁니다. 저장된 사본은 없습니다.</p>
-      </div>
-      <button class="btn danger big" id="wipeBtn" type="button">원자료 모두 삭제</button>
-    </div>
-    <div class="actions quiet">
-      <button class="btn" id="back3" type="button">보고서 수정하러 가기</button>
-    </div>
+    <pre id="copiedText" class="copied"></pre>
+    <button id="back3" class="sr-only" type="button">보고서로</button>
+    <button id="printAgain" class="sr-only" type="button">다시 인쇄</button>
   </section>
+
 </main>
 
-<footer class="foot wrap">
-  <p><b>개인정보</b> — 녹음·파일·전사 글·보고서는 이 브라우저 안에서만 다릅니다. 서버에 보내거나 계정에 저장하지 않고, 브라우저 저장 공간에도 남기지 않습니다. 음성인식을 위해 처음 한 번만 무료 글자변환 도구(모델) 파일을 인터넷에서 내려받으며, 이때도 내 음성과 전사 내용은 전송되지 않습니다. 브라우저 실시간 받아쓰기를 켠 경우에만 음성이 브라우저 제조사의 음성인식 서비스로 전달될 수 있습니다.</p>
-  <details>
-    <summary>알려진 제한</summary>
-    <ul>
-      <li><b>화면 잠금</b> — 휴대폰 화면이 꺼지거나 다른 앱으로 전환하면 브라우저 녹음이 멈출 수 있습니다(iOS Safari·Android Chrome 공통, 기기·버전에 따라 다름). 긴 심방은 폰 기본 녹음기로 녹음한 뒤 파일로 올리는 쪽이 안정적입니다. 녹음 중에는 화면 잠금 방지를 요청하지만 모든 기기에서 보장되지는 않습니다.</li>
-      <li><b>받아쓰기</b> — 실시간 받아쓰기는 화자를 구분하지 못하고, 아이폰 사파리 등 일부 브라우저는 지원하지 않습니다. 실시간 받아쓰기 없이 녹음만 해도, 정지하면 기기 안에서 자동으로 글자로 옮깁니다.</li>
-      <li><b>화자 나누기</b> — 자동 추정은 문장 속 호칭·단어를 보는 규칙 기반이라 섞이는 부분이 있습니다. 보고서 위의 <b>이전</b>을 누르고 직접 바꾸는 것이 정확합니다.</li>
-      <li><b>자동 글자 변환</b> — 처음 한 번은 준비(내려받기)에 1~2분 걸리고, 긴 녹음은 글자로 옮기는 데 시간이 오래 걸립니다(10분 녹음에 10~20분 이상). 거의 실시간보다 느리다고 보면 됩니다. 너무 긴 녹음이나 기기 메모리 부족으로 실패하면, 녹음을 나눠 올리거나 클로바노트 등에서 받은 글을 붙여넣으면 됩니다.</li>
-      <li><b>아이폰에서 파일이 안 풀릴 때</b> — 아이폰 음성메모(m4a) 중에는 이 기기에서 소리를 바로 꺼내지 못하는 파일이 있습니다. 그때 화면에 나오는 <b>[다시 들으며 옮기기]</b>를 누르면 처음부터 다시 들으면서 글자로 옮깁니다(녹음 길이만큼 시간이 걸리고, 소리는 스피커로 나오지 않습니다).</li>
-      <li><b>아주 긴 녹음</b> — 15분이 넘는 녹음은 휴대폰에서 한 번에 옮기기 어려울 수 있습니다. 그때는 파일을 10분 안팎으로 나눠 올리거나, 2번 칸에 클로바노트 글을 붙여넣으세요.</li>
-      <li><b>오프라인 설치</b> — 홈 화면에 추가하면 화면(HTML·CSS·JS·아이콘)만 기기에 캐시되어 오프라인에서도 열립니다. 녹음·전사·보고서는 캐시에 저장되지 않습니다.</li>
-    </ul>
-  </details>
-  <details>
-    <summary>홈 화면에 추가(앱처럼 쓰기)</summary>
-    <ul>
-      <li><b>아이폰·아이패드(Safari)</b> — 아래 공유 버튼 → <b>홈 화면에 추가</b> → 추가. 이후 아이콘으로 열면 주소창 없이 뜹니다.</li>
-      <li><b>안드로이드(Chrome)</b> — 오른쪽 위 ⋮ 메뉴 → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>. 상단의 <b>앱으로 설치</b> 버튼이 보이면 그것을 눌러도 됩니다.</li>
-    </ul>
-  </details>
-  <p class="fine">심방 사역보고서 시험판 v0.6 · 만든 목적: 심방 기록을 남기되 원자료를 오래 보관하지 않기 · <a href="https://github.com/ourwindow/simbang-report">소스</a></p>
-</footer>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-
-<div class="modal" id="modal" hidden>
-  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalBody">
-    <h3 id="modalTitle">원자료를 모두 삭제할까요?</h3>
-    <p id="modalBody">녹음 파일·오디오·옮긴 글·세 칸 초안이 이 화면과 브라우저 메모리에서 즉시 사라집니다. 복사하지 않은 보고서는 되돌릴 수 없고, 저장된 사본은 없습니다.</p>
+<div id="modal" class="modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h3 id="modalTitle"></h3>
+    <p id="modalBody"></p>
     <div class="modal-actions">
       <button class="btn" id="modalCancel" type="button">취소</button>
-      <button class="btn danger" id="modalOk" type="button">모두 삭제</button>
+      <button class="btn danger" id="modalOk" type="button">확인</button>
     </div>
   </div>
 </div>

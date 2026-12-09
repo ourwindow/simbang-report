@@ -1,10 +1,11 @@
 /* 심방 사역보고서 — 앱 껍데기(정적 파일)만 캐시하는 Service Worker.
  * 심방 녹음·전사문·보고서는 CacheStorage, IndexedDB, localStorage 어디에도 저장하지 않는다.
  * 여기서 다루는 것은 HTML/CSS/JS/아이콘뿐이며, 요청은 모두 같은 출처의 GET 정적 파일로 제한한다.
+ * /api/process(무료 AI) 요청은 캐시하지 않고 네트워크로 바로 보낸다.
  */
 'use strict';
 
-var CACHE = 'simbang-shell-v0.7';
+var CACHE = 'simbang-shell-v0.9';
 var SHELL = [
   './',
   './index.html',
@@ -46,6 +47,9 @@ self.addEventListener('fetch', function (event) {
 
   var url;
   try { url = new URL(req.url); } catch (e) { return; }
+
+  // 무료 AI 서버(/api/...)는 절대 캐시하지 않고 매번 네트워크로 직행한다.
+  if (url.pathname.indexOf('/api/') >= 0) return;
 
   // 같은 출처의 앱 파일만 다룬다. blob:, data:, 외부 요청은 건드리지 않는다.
   if (url.origin !== self.location.origin) return;

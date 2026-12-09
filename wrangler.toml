@@ -1,0 +1,12 @@
+# 심방 사역보고서 — Cloudflare Pages 프로젝트 설정
+# 이 파일이 있으면 Pages(대시보드 Git 배포, wrangler pages deploy)가 이 설정을 기준으로 빌드합니다.
+# AI 바인딩 변수 이름은 반드시 AI 여야 합니다(functions/api/process.js 가 env.AI 로 호출).
+
+name = "simbang-report"
+pages_build_output_dir = "."
+
+# 오늘 날짜로 맞춰 둡니다. 필요하면 배포 시점 날짜로 바꾸세요.
+compatibility_date = "2026-12-09"
+
+[ai]
+binding = "AI"
