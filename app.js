@@ -1295,7 +1295,7 @@
     var looped = asrRepeats(text);
     if (looped) text = asrCollapse(text);
     var short = text.replace(/\s/g, '').length < 8;
-    asrSet('fix', '잘못 들은 단어와 화자를 다듬고 있습니다.', 97, '');
+    asrSet('fix', '잘못 들은 단어를 바로잡고 있습니다.', 97, '');
     var refined = await refineTranscript(text, token);
     return { text: refined || text, hits: fixed.hits, looped: looped, refined: !!refined, short: short };
   }
@@ -1423,7 +1423,7 @@
         $('#fileNext').disabled = false;
         var note = [];
         if (r.hits) note.push('교회·심방 단어 ' + r.hits + '곳을 바로잡았습니다.');
-        if (r.refined) note.push('문장과 화자도 한 번 다듬었습니다.');
+        if (r.refined) note.push('문장도 한 번 다듬었습니다.');
         if (r.short) note.push('들린 말이 적습니다. 직접 보충해 주세요.');
         if (r.looped) note.push('일부 구간은 소리가 불분명해 잘못 적혔을 수 있습니다.');
         asrSet('done', '글자로 옮겼습니다. 이어서 세 칸 보고서를 만듭니다.', 100, note.join(' '));
@@ -1431,7 +1431,7 @@
         $('#asrManual').hidden = true;
         goDraft(false);
         asrSet('done', '완성했습니다. 세 칸 보고서가 준비됐습니다.', 100,
-          (note.join(' ') ? note.join(' ') + ' ' : '') + '고칠 부분은 보고서에서 바로 수정하고, 화자를 바꾸려면 위의 [이전]을 누르세요.');
+          (note.join(' ') ? note.join(' ') + ' ' : '') + '고칠 부분은 보고서에서 바로 수정하시면 됩니다.');
         return;
       }
 
