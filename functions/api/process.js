@@ -342,7 +342,9 @@ async function makeReport(env, facts, opts) {
         '② s2 상대가 말한 핵심: 성도님이 말한 마음의 어려움, 기도제목, 가족·건강·일·감사 소식을 구체적으로 담습니다. 가장 중요한 칸입니다. 6~12문장.\n' +
         '③ s3 다음에 할 일: 약속한 후속 연락·심방, 중보기도 제목, 돌봄·교회 연계 계획을 씁니다. 3~6문장.\n\n' +
         '각 칸은 "~하였습니다 / ~권면하였습니다 / ~나누었습니다" 정식 서면체로, 불릿 없이 문단으로 씁니다. ' +
-        '성도님의 마음의 어려움·기도제목·가족 소식은 절대 줄이거나 뭉개지 마세요. 없는 내용은 만들지 마세요.\n\n' +
+        '성도님의 마음의 어려움·기도제목·가족 소식은 절대 줄이거나 뭉개지 마세요.\n' +
+        '문장 수보다 사실이 우선입니다. 전사문에 없는 일·감정·바람은 쓰지 마세요. ' +
+        '해당 칸에 쓸 내용이 적으면 짧게 쓰거나 "자료에 없음"이라고 쓰세요. 분량을 채우려고 추측하지 마세요.\n\n' +
         '[자료]\n' + facts +
         '\n\n위 내용을 다음 JSON 으로만 출력하세요: {"s1":"...","s2":"...","s3":"..."}'
     }
@@ -381,9 +383,17 @@ async function makeReport(env, facts, opts) {
 
 function responseText(out) {
   if (typeof out === 'string') return out;
-  if (!out) return '';
-  if (typeof out.response === 'string') return out.response;
-  if (out.result && typeof out.result.response === 'string') return out.result.response;
+  if (!out || typeof out !== 'object') return '';
+  // Workers AI 는 모델에 따라 { response } 또는 OpenAI 형식 { choices:[{message:{content}}] } 로 돌려준다.
+  if (typeof out.response === 'string' && out.response) return out.response;
+  const ch = Array.isArray(out.choices) ? out.choices[0] : null;
+  if (ch && ch.message && typeof ch.message.content === 'string') return ch.message.content;
+  if (ch && typeof ch.text === 'string') return ch.text;
+  if (out.result && typeof out.result === 'object') {
+    if (typeof out.result.response === 'string') return out.result.response;
+    const rc = Array.isArray(out.result.choices) ? out.result.choices[0] : null;
+    if (rc && rc.message && typeof rc.message.content === 'string') return rc.message.content;
+  }
   return '';
 }
 
