@@ -1124,6 +1124,7 @@
     var parts = [];
     var gaps = [];
     var stopAt = total;
+    var lastFail = null;
 
     for (var i = 0; i < total; i++) {
       if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
@@ -1156,12 +1157,19 @@
       }
       if (!out) {
         gaps.push(i + 1);
+        lastFail = lastErr || null;
         CLOUD.last = (lastErr && lastErr.code) || 'chunk_failed';
         continue;
       }
       if (out.text) parts.push(out.text);
     }
 
+    if (!parts.length) {
+      var err = new Error('음성을 옮기지 못했습니다');
+      err.code = (lastFail && (lastFail.code || ('http_' + lastFail.status))) || 'chunk_failed';
+      err.status = (lastFail && lastFail.status) || 0;
+      throw err;
+    }
     return { text: parts.join('\n').trim(), gaps: gaps, total: total, stopAt: stopAt };
   }
 
@@ -1334,15 +1342,19 @@
       : (fromRecord ? '녹음을' : '올린 파일을') + ' 글자로 옮길 준비를 하고 있습니다.', null,
       fromPlayback ? '녹음 길이만큼 시간이 걸립니다. 소리는 스피커로 나오지 않습니다.' : '');
 
-    function fail(msg) {
+    function fail(msg, errCode) {
       $('#asrPlayback').hidden = true;
+      if ($('#asrRetryBox')) $('#asrRetryBox').hidden = false;
       $('#asrRetry').hidden = false;
       $('#asrManual').hidden = false;
-      var hint = '파일은 그대로 있습니다. [다시 글자로 옮기기]를 누르거나, 2번 칸(글자로 옮긴 글)에 직접 적어 주세요.';
-      if (/메모리/.test(asrErrText(msg))) hint = '휴대폰 메모리가 부족했습니다. 파일을 나눠 올리거나 전사문을 붙여넣어 주세요.';
-      if (/도구를 내려받지|불러오지 못했/.test(asrErrText(msg))) hint = '인터넷 연결을 확인한 뒤 [다시 글자로 옮기기]를 눌러 주세요.';
-      var code = String((msg || '') + ' ' + ((e && e.code) || '') + ' ' + ((e && e.status) || '')).trim();
-      asrSet('fail', asrErrText(code), 0, hint);
+      var text = String(msg || '') + ' ' + String(errCode || '');
+      var hint = '파일은 그대로 있습니다. [다시 해 보기]를 누르거나, [직접 글 쓰기]로 옮긴 글을 적어 주세요.';
+      if (/메모리/.test(asrErrText(text))) hint = '휴대폰 메모리가 부족했습니다. 파일을 나눠 올려 주세요.';
+      if (/도구를 내려받지|불러오지 못했/.test(asrErrText(text))) hint = '인터넷 연결을 확인한 뒤 [다시 해 보기]를 눌러 주세요.';
+      if (/too_large|http_413|1102/.test(text)) hint = '녹음이 너무 길어 한 번에 보내지 못했습니다. 10분 정도로 나눠 올려 주세요.';
+      var label = asrErrText(text);
+      if (errCode) label += ' (' + errCode + ')';
+      asrSet('fail', label, 0, hint);
     }
 
     var decoded = fromPlayback
@@ -1446,7 +1458,7 @@
         $('#asrManual').hidden = false;
         return;
       }
-      fail(msg);
+      fail(msg, errCodeLabel(e));
     }).then(function () {
       ASR.busy = false;
       ASR.stage = '';

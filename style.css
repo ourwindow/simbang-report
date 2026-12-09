@@ -305,6 +305,8 @@ main {
   margin-top: 22px;
 }
 .proc.fail .proc-title { color: var(--red); }
+.proc.fail .bar { display: none; }
+.proc.fail .proc-time { display: none; }
 
 /* ----------------------------------------------------------- 3. 보고서 */
 
