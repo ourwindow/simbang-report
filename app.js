@@ -520,7 +520,7 @@
       Object.keys(ASR.dl).forEach(function (k) { loaded += ASR.dl[k][0]; total += ASR.dl[k][1]; });
       var pct = total ? Math.round((loaded / total) * 100) : null;
       asrSet('load', '처음 한 번만 글자 변환 도구를 준비하고 있습니다 — ' + (pct || 0) + '%', pct === null ? null : 4 + pct * 0.26,
-        '이 준비는 기기에 한 번만 하면 됩니다. 다음부터는 바로 시작합니다. 기다리는 동안 화면을 닫지 마세요.');
+        '이 준비는 기기에 한 번만 하면 됩니다(약 41~77MB). 다음부터는 바로 시작합니다. 기다리는 동안 화면을 닫지 마세요.');
     }
   }
 
@@ -577,7 +577,7 @@
     for (var i = 0; i < devices.length; i++) {
       if (ASR.cancel) throw new Error('멈췄습니다');
       ASR.dl = {};
-      asrSet('load', '처음 한 번만 글자 변환 도구를 준비하고 있습니다 — 0%', 4, '이 준비는 기기에 한 번만 하면 됩니다.');
+      asrSet('load', '처음 한 번만 글자 변환 도구를 준비하고 있습니다 — 0%', 4, '이 준비는 기기에 한 번만 하면 됩니다(약 41~77MB). 데이터 요금이 걱정되면 와이파이에서 처음 한 번만 실행하세요.');
       try {
         var pipe = await mod.pipeline('automatic-speech-recognition', id, {
           device: devices[i],
