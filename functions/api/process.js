@@ -534,7 +534,15 @@ function formalizeText(text) {
     // 한 줄에 여러 문장이 있으면 문장마다 어미를 본다.
     return s.split(/(?<=[.!?…])\s+/).map(fixSentence).filter(Boolean).join(' ');
   }).filter(Boolean).join('\n\n');
-  return t.replace(/\n{3,}/g, '\n\n').trim();
+  t = t.replace(/\n{3,}/g, '\n\n').trim();
+  // 문단마다 마침표를 맞춘다. (모델이 마침표를 빼먹은 경우가 흔하다)
+  t = t.split('\n\n').map((p) => {
+    let x = p.replace(/[ \t]+([.,!?])/g, '$1').trim();
+    if (!x) return '';
+    if (!/[.!?…"'”’)\]]$/.test(x)) x += '.';
+    return x;
+  }).filter(Boolean).join('\n\n');
+  return t;
 }
 
 function sanitizeReport(r) {
