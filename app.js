@@ -1,5 +1,6 @@
-/* 심방 사역보고서 시험판 v0.1
+/* 심방 사역보고서 시험판 v0.5
  * 모든 처리는 브라우저 메모리에서만. 서버 전송·localStorage/sessionStorage 저장 없음.
+ * 오디오는 이 기기 안에서 무료 음성인식(Whisper)으로 글자로 옮긴다. 음성은 전송되지 않는다.
  */
 (function () {
   'use strict';
@@ -27,6 +28,7 @@
     wakeLock: null,
     lines: [],
     seq: 0,
+    loadedRaw: '',
     addSpeaker: 'minister',
     report: { name: '', date: '', form: '', minister: '', s1: '', s2: '', s3: '' },
     draft: { s1: '', s2: '', s3: '' },
@@ -352,10 +354,15 @@
     }
     var blob = new Blob(chunks, { type: mime });
     var url = URL.createObjectURL(blob);
-    setAudio({ url: url, name: '녹음 ' + todayVal() + '.' + (mime.indexOf('mp4') >= 0 ? 'm4a' : 'webm'), size: blob.size, mime: mime });
+    setAudio({ url: url, blob: blob, name: '녹음 ' + todayVal() + '.' + (mime.indexOf('mp4') >= 0 ? 'm4a' : 'webm'), size: blob.size, mime: mime });
     $('#recClock').textContent = fmtClock(Date.now() - state.recStart);
-    setSttNote('녹음이 끝났습니다. 아래에서 재생해 검수하고, 화자 확인으로 넘어가세요.', false);
     renderLive();
+    if (state.lines.length) {
+      setSttNote('녹음이 끝났습니다. 실시간 받아쓰기로 적은 내용을 그대로 씁니다. 기기 안에서 다시 글자로 옮기려면 아래 [다시 글자로 옮기기]를 누르세요.', false);
+    } else {
+      setSttNote('녹음이 끝났습니다. 이제 기기 안에서 글자로 옮기고 세 칸 보고서까지 만들어 줍니다.', false);
+      autoTranscribe(blob, { from: 'record' });
+    }
   }
 
   function setAudio(audio) {
@@ -363,6 +370,7 @@
       URL.revokeObjectURL(state.audio.url);
     }
     state.audio = audio;
+    if (audio.blob) ASR.blob = audio.blob;
     var p1 = $('#audioPlayer');
     var p2 = $('#audioReviewPlayer');
     p1.src = audio.url;
@@ -375,8 +383,7 @@
     $('#audioReview').hidden = false;
     $('#audioReviewMeta').textContent = audio.name + (audio.size ? ' · ' + fmtSize(audio.size) : '');
     $('#fileNext').disabled = false;
-    $('#fileNextHint').textContent = '녹음 파일을 들으며 비어 있는 발화를 직접 추가할 수 있습니다.';
-    setRecUi(state.recording);
+    $('#fileNextHint').textContent = '자동으로 옮긴 전사문을 확인하고 고칠 수 있습니다.';    setRecUi(state.recording);
   }
 
   function clearAudio() {
@@ -394,6 +401,419 @@
     $('#audioMeta').hidden = true;
     $('#audioReview').hidden = true;
     $('#audioInput').value = '';
+    ASR.blob = null;
+  }
+
+  /* ------------------------------------- 자동 글자 변환 (기기 안에서 실행) */
+
+  var ASR_CDN = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
+  var ASR_MODELS = {
+    base: 'onnx-community/whisper-base',
+    tiny: 'onnx-community/whisper-tiny'
+  };
+  var ASR = {
+    lib: null,
+    libPromise: null,
+    pipe: null,
+    pipeKey: '',
+    modelId: 'base',
+    blob: null,
+    busy: false,
+    cancel: false,
+    token: 0,
+    audio: null,
+    duration: 0,
+    dl: {},
+    chunkDone: 0,
+    chunkTotal: 1
+  };
+
+  function asrShow(on) {
+    var box = $('#asrBox');
+    if (box) box.hidden = !on;
+  }
+
+  function asrSet(mode, msg, pct, note) {
+    var chip = $('#asrChip'), st = $('#asrStatus'), bar = $('#asrBar'), fill = $('#asrFill'), nt = $('#asrNote'), box = $('#asrBox');
+    if (!chip || !st) return;
+    var labels = { idle: '대기', load: '준비 중', run: '옮기는 중', fix: '다듬는 중', done: '완료', fail: '멈춤' };
+    chip.className = 'asr-chip' +
+      (mode === 'done' ? ' ok' : mode === 'fail' ? ' fail' : (mode === 'load' || mode === 'run' || mode === 'fix') ? ' run' : '');
+    chip.textContent = labels[mode] || '진행';
+    st.textContent = msg;
+    if (nt) nt.textContent = note || '';
+    if (box) box.classList.toggle('fail', mode === 'fail');
+    var indet = pct === null || pct === undefined;
+    if (bar) {
+      bar.classList.toggle('indet', indet);
+      if (indet) {
+        bar.removeAttribute('aria-valuenow');
+      } else {
+        bar.setAttribute('aria-valuenow', String(Math.round(pct)));
+        if (fill) fill.style.width = Math.max(1, Math.min(100, pct)) + '%';
+      }
+    }
+  }
+
+  function resampleTo16k(input, sr) {
+    if (sr === 16000) return input;
+    var ratio = sr / 16000;
+    var n = Math.max(1, Math.floor(input.length / ratio));
+    var out = new Float32Array(n);
+    for (var i = 0; i < n; i++) {
+      var x = i * ratio, i0 = Math.floor(x), i1 = Math.min(i0 + 1, input.length - 1), f = x - i0;
+      out[i] = input[i0] * (1 - f) + input[i1] * f;
+    }
+    return out;
+  }
+
+  function decodeAudioBlob(blob) {
+    return blob.arrayBuffer().then(function (buf) {
+      var Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      if (!Ctx) throw new Error('오디오를 읽지 못했습니다');
+      var ctx = new Ctx(1, 16000, 16000);
+      return new Promise(function (resolve, reject) {
+        var done = false;
+        var ok = function (ab) { if (!done) { done = true; resolve(ab); } };
+        var fail = function () { if (!done) { done = true; reject(new Error('오디오를 읽지 못했습니다')); } };
+        var ret;
+        try { ret = ctx.decodeAudioData(buf.slice(0), ok, fail); } catch (e) { fail(); return; }
+        if (ret && typeof ret.then === 'function') ret.then(ok, fail);
+      });
+    }).then(function (ab) {
+      var ch0 = ab.getChannelData(0);
+      var data = ch0;
+      if (ab.numberOfChannels > 1) {
+        var ch1 = ab.getChannelData(1);
+        var mix = new Float32Array(ch0.length);
+        for (var i = 0; i < ch0.length; i++) mix[i] = (ch0[i] + ch1[i]) / 2;
+        data = mix;
+      }
+      data = resampleTo16k(data, ab.sampleRate);
+      return { data: data, duration: ab.duration || (data.length / 16000) };
+    });
+  }
+
+  function loadAsrLib() {
+    if (ASR.lib) return Promise.resolve(ASR.lib);
+    if (!ASR.libPromise) {
+      ASR.libPromise = import(ASR_CDN + '/dist/transformers.min.js').then(function (mod) {
+        mod.env.allowLocalModels = false;
+        mod.env.useBrowserCache = true;
+        try { mod.env.backends.onnx.wasm.wasmPaths = ASR_CDN + '/dist/'; } catch (e) {}
+        ASR.lib = mod;
+        return mod;
+      }, function () {
+        ASR.libPromise = null;
+        throw new Error('글자 변환 도구를 불러오지 못했습니다(인터넷 연결 확인)');
+      });
+    }
+    return ASR.libPromise;
+  }
+
+  function asrDownloadProgress(p) {
+    if (!p || ASR.cancel) return;
+    if (p.status === 'progress' && p.total) {
+      ASR.dl[p.file] = [p.loaded, p.total];
+      var loaded = 0, total = 0;
+      Object.keys(ASR.dl).forEach(function (k) { loaded += ASR.dl[k][0]; total += ASR.dl[k][1]; });
+      var pct = total ? Math.round((loaded / total) * 100) : null;
+      asrSet('load', '처음 한 번만 글자 변환 도구를 준비하고 있습니다 — ' + (pct || 0) + '%', pct === null ? null : 4 + pct * 0.26,
+        '이 준비는 기기에 한 번만 하면 됩니다. 다음부터는 바로 시작합니다. 기다리는 동안 화면을 닫지 마세요.');
+    }
+  }
+
+  function asrHookChunks(pipe) {
+    try {
+      var model = pipe && pipe.model;
+      if (!model || typeof model.generate !== 'function' || model.__simbangHook) return;
+      var orig = model.generate.bind(model);
+      model.generate = function () {
+        var args = arguments;
+        return Promise.resolve().then(function () { return orig.apply(null, args); }).then(function (r) {
+          ASR.chunkDone++;
+          asrRunProgress();
+          return r;
+        });
+      };
+      model.__simbangHook = true;
+    } catch (e) { /* 진행률만 못 보여줌 */ }
+  }
+
+  function asrRunProgress() {
+    if (!ASR.busy || ASR.cancel) return;
+    var total = Math.max(1, ASR.chunkTotal);
+    var frac = Math.min(1, ASR.chunkDone / total);
+    asrSet('run', '음성을 듣고 글자로 옮기고 있습니다 — ' + Math.round(frac * 100) + '%', 30 + frac * 66,
+      ASR.duration > 600 ? '녹음이 길어 시간이 걸립니다. 이 화면을 닫지 말고 기다려 주세요.' : '잠시만 기다리면 세 칸 보고서까지 만들어 집니다.');
+  }
+
+  function chunkTotalFor(len, sr) {
+    var win = sr * 30, stride = sr * 5, jump = win - 2 * stride;
+    if (!jump || len <= win) return 1;
+    return 1 + Math.ceil((len - win) / jump);
+  }
+
+  async function gpuReady() {
+    if (!navigator.gpu) return false;
+    if (location.search.indexOf('asrwasm') >= 0) return false;
+    try {
+      var adapter = await withTimeout(Promise.resolve(navigator.gpu.requestAdapter()), 2000);
+      return !!adapter;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function asrPipe() {
+    var id = ASR_MODELS[ASR.modelId] || ASR_MODELS.base;
+    if (ASR.pipe && ASR.pipeKey === id) return ASR.pipe;
+    var mod = await loadAsrLib();
+    var devices = [];
+    if (await gpuReady()) devices.push('webgpu');
+    devices.push('wasm');
+    var lastErr = null;
+    for (var i = 0; i < devices.length; i++) {
+      if (ASR.cancel) throw new Error('멈췄습니다');
+      ASR.dl = {};
+      asrSet('load', '처음 한 번만 글자 변환 도구를 준비하고 있습니다 — 0%', 4, '이 준비는 기기에 한 번만 하면 됩니다.');
+      try {
+        var pipe = await mod.pipeline('automatic-speech-recognition', id, {
+          device: devices[i],
+          dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' },
+          progress_callback: asrDownloadProgress
+        });
+        ASR.pipe = pipe;
+        ASR.pipeKey = id;
+        asrHookChunks(pipe);
+        return pipe;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error('글자 변환 도구를 준비하지 못했습니다');
+  }
+
+  /* 음성 대신 잡음만 들어 있을 때 경량 모델이 지어내는 짧은 말들. */
+  var ASR_NOISE = [
+    /^[\s()[\]{}·.,!?~\-]*(끝|끝입니다|음악|박수|웃음|침묵|무음|잡음|소리)[\s()[\]{}·.,!?~\-]*$/,
+    /시청해\s?주셔서\s?감사합니다/,
+    /구독과\s?좋아요|좋아요와\s?구독/,
+    /자막\s?(제공|by|:)/i,
+    /다음\s?영상에서\s?만나요/,
+    /thank\s?you\s?for\s?watching/i,
+    /subtitles?\s?by/i
+  ];
+
+  function asrNoiseOnly(text) {
+    var t = String(text || '').trim();
+    if (!t) return true;
+    var plain = t.replace(/[\s.,!?~·…"'“”‘’()\[\]]/g, '');
+    if (!plain) return true;
+    return ASR_NOISE.some(function (re) { return re.test(t); });
+  }
+
+  /* 교회·심방 단어 바로잡기: 경량 음성인식이 자주 틀리는 말만 손본다. */
+  var ASR_FIXES = [
+    [/신\s?방/g, '심방'],
+    [/건\s?면/g, '권면'],
+    [/중복\s?기도/g, '중보기도'],
+    [/집싸\s?님|집사\s?남|집싸/g, '집사님'],
+    [/성도\s?남|성도\s?님/g, '성도님'],
+    [/목\s?사\s?님/g, '목사님'],
+    [/전도\s?사\s?님/g, '전도사님'],
+    [/권\s?사\s?님/g, '권사님'],
+    [/장\s?로\s?님/g, '장로님'],
+    [/사\s?모\s?님/g, '사모님'],
+    [/하나\s?님/g, '하나님'],
+    [/예\s?배/g, '예배'],
+    [/묵\s?상/g, '묵상'],
+    [/안\s?수\s?기\s?도/g, '안수기도'],
+    [/부\s?흥\s?회/g, '부흥회'],
+    [/새벽\s?기도\s?회?/g, '새벽기도회'],
+    [/수요\s?예배/g, '수요예배'],
+    [/주일\s?예배/g, '주일예배'],
+    [/금요\s?기도\s?회/g, '금요기도회'],
+    [/십\s?일조/g, '십일조'],
+    [/성\s?찬/g, '성찬'],
+    [/사역\s?보고서?/g, '사역 보고'],
+    [/기도\s?제목/g, '기도제목'],
+    [/중보\s?기도/g, '중보기도'],
+    [/성경\s?말씀/g, '성경 말씀'],
+    [/말씀\s?하/g, '말씀하'],
+    [/기도\s?하/g, '기도하'],
+    [/감사\s?하/g, '감사하'],
+    [/사랑\s?하/g, '사랑하']
+  ];
+
+  function correctTranscript(raw) {
+    var t = String(raw || '');
+    var hits = 0;
+    ASR_FIXES.forEach(function (pair) {
+      var before = t;
+      t = t.replace(pair[0], pair[1]);
+      if (t !== before) hits++;
+    });
+    t = t.replace(/[ \t]{2,}/g, ' ').replace(/\s+([,.!?])/g, '$1').replace(/\s+\n/g, '\n').trim();
+    return { text: t, hits: hits };
+  }
+
+  /* 같은 구절이 계속 반복되는 실패를 잡아낸다. */
+  function asrRepeats(text) {
+    return /(.{2,25}?)(?:\s*\1){3,}/.test(String(text || '').replace(/\s+/g, ' '));
+  }
+
+  function asrCollapse(text) {
+    var t = String(text || '').replace(/\s+/g, ' ').trim();
+    var prev = '';
+    for (var i = 0; i < 6 && prev !== t; i++) {
+      prev = t;
+      t = t.replace(/(.{2,25}?)(?:\s*\1){3,}/g, '$1');
+    }
+    return t.trim();
+  }
+
+  var REFINE_SYSTEM =
+    '당신은 한국 교회 교역자의 심방 대화 전사문을 다듬는 도우미입니다. ' +
+    '들은 내용을 요약하거나 지우거나 새로 만들지 말고, 잘못 적힌 단어·맞춤법·띄어쓰기만 고치세요. ' +
+    '각 발화 앞에 누가 한 말인지 붙이세요. 심방 온 목사·전도사의 말은 "교역자:", 성도의 말은 "성도:". ' +
+    '한 줄에 한 발화만 쓰고, 설명·머리말·목록 없이 다듬은 줄만 출력하세요.';
+
+  function refineTranscript(text, token) {
+    if (AI.onDeviceState !== 'available' || !AI.onDevice || AI.onDevice.kind !== 'prompt') return Promise.resolve(null);
+    var session = null;
+    return Promise.resolve()
+      .then(function () {
+        return AI.onDevice.api.create({ initialPrompts: [{ role: 'system', content: REFINE_SYSTEM }] });
+      })
+      .then(function (s) {
+        session = s;
+        return withTimeout(Promise.resolve(s.prompt('전사문:\n' + text + '\n\n위 전사문을 규칙대로 다듬어 줄만 출력하세요.')), 60000);
+      })
+      .then(function (out) {
+        var t = typeof out === 'string' ? out : (out && (out.response || out.text)) || '';
+        t = String(t).trim();
+        if (token !== ASR.token) return null;
+        if (!t || t.length < text.length * 0.4 || t.length > text.length * 2.4) return null;
+        if (!/(교역자|성도)\s*:/.test(t)) return null;
+        return t;
+      })
+      .catch(function () { return null; })
+      .then(function (v) {
+        try { if (session) session.destroy(); } catch (e) {}
+        return v;
+      });
+  }
+
+  function asrErrText(msg) {
+    var s = String(msg || '');
+    if (/멈췄|취소/.test(s)) return '자동 글자 변환을 멈췄습니다.';
+    if (/읽지 못했/.test(s)) return '이 파일은 소리를 읽지 못했습니다. 폰 음성메모(m4a)·mp3·wav 파일인지 확인해 주세요.';
+    if (/메모리|memory|allocation/i.test(s)) return '기기 메모리가 부족해 글자 변환을 마치지 못했습니다. 녹음을 나눠 올리거나 전사문을 붙여넣어 주세요.';
+    if (/불러오지 못했|network|fetch|internet|import/i.test(s)) return '글자 변환 도구를 내려받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.';
+    if (/너무 짧/.test(s)) return '녹음이 너무 짧아 옮길 말이 없습니다.';
+    if (/너무 길/.test(s)) return '녹음이 60분을 넘어 이 기기에서 한 번에 처리하기 어렵습니다. 파일을 나눠 올려 주세요.';
+    if (/말소리를 찾지 못/.test(s)) return '녹음에서 말소리를 찾지 못했습니다. 소리가 너무 작았다면 다시 녹음해 주세요.';
+    return '자동 글자 변환을 마치지 못했습니다. 다시 시도하거나 아래 2번 칸에 전사문을 붙여넣어 주세요.';
+  }
+
+  function autoTranscribe(blob, opts) {
+    if (!blob) { toast('글자로 옮길 녹음 파일이 없습니다.'); return Promise.resolve(); }
+    if (ASR.busy) {
+      ASR.cancel = true;
+      ASR.token++;
+      setTimeout(function () { autoTranscribe(blob, opts); }, 500);
+      return Promise.resolve();
+    }
+    var fromRecord = !!(opts && opts.from === 'record');
+    ASR.busy = true;
+    ASR.cancel = false;
+    ASR.blob = blob;
+    ASR.chunkDone = 0;
+    ASR.chunkTotal = 1;
+    var token = ++ASR.token;
+
+    asrShow(true);
+    $('#asrRetry').hidden = true;
+    $('#asrCancel').hidden = false;
+    $('#asrModel').disabled = true;
+    asrSet('load', (fromRecord ? '녹음을' : '올린 파일을') + ' 글자로 옮길 준비를 하고 있습니다.', null, '');
+
+    function fail(msg) {
+      asrSet('fail', asrErrText(msg), 0, '녹음 파일은 그대로 있습니다. ‘다시 글자로 옮기기’를 누르거나, 아래 2번 칸에 전사문을 붙여넣어 주세요.');
+      $('#asrRetry').hidden = false;
+      var st = $('#sttNote');
+      if (st && fromRecord) st.textContent = '자동 글자 변환이 끝나지 않았습니다. 직접 전사문을 넣어 주세요.';
+    }
+
+    return decodeAudioBlob(blob).then(function (decoded) {
+      if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
+      ASR.audio = decoded.data;
+      ASR.duration = decoded.duration;
+      if (ASR.duration < 1) throw new Error('녹음이 너무 짧습니다');
+      if (ASR.duration > 3600) throw new Error('녹음이 너무 길어 한 번에 옮기기 어렵습니다');
+      ASR.chunkTotal = chunkTotalFor(ASR.audio.length, 16000);
+      asrSet('load', '글자 변환 도구를 준비하고 있습니다.', 2, '');
+      return asrPipe();
+    }).then(function (pipe) {
+      if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
+      asrSet('run', '음성을 듣고 글자로 옮기고 있습니다 — 0%', 30,
+        ASR.duration > 600 ? '녹음이 길어 시간이 걸립니다. 이 화면을 닫지 말고 기다려 주세요.' : '잠시만 기다리면 세 칸 보고서까지 만들어 집니다.');
+      if (fromRecord) { var rs = $('#recState'); if (rs) rs.textContent = '글자로 옮기는 중'; }
+      return pipe(ASR.audio, {
+        language: 'korean',
+        task: 'transcribe',
+        chunk_length_s: 30,
+        stride_length_s: 5,
+        no_repeat_ngram_size: 4
+      });
+    }).then(function (out) {
+      if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
+      var raw = String((out && out.text) || '').trim();
+      ASR.audio = null;   // 전사가 끝나면 디코딩 버퍼는 바로 버린다(메모리)
+      if (!raw) throw new Error('말소리를 찾지 못했습니다');
+      var fixed = correctTranscript(raw);
+      var text = fixed.text;
+      if (asrNoiseOnly(text)) throw new Error('말소리를 찾지 못했습니다');
+      var looped = asrRepeats(text);
+      if (looped) text = asrCollapse(text);
+      var short = text.replace(/\s/g, '').length < 8;
+      asrSet('fix', '잘못 들은 단어와 화자를 다듬고 있습니다.', 97, '');
+      return refineTranscript(text, token).then(function (refined) {
+        return { text: refined || text, hits: fixed.hits, looped: looped, refined: !!refined, short: short };
+      });
+    }).then(function (r) {
+      if (token !== ASR.token || ASR.cancel) throw new Error('멈췄습니다');
+      if (!loadTranscript(r.text)) throw new Error('전사문에서 발화를 찾지 못했습니다');
+      $('#transcriptInput').value = r.text;
+      $('#fileNext').disabled = false;
+      $('#recNext').disabled = false;
+      $('#fileNextHint').textContent = '자동으로 옮긴 전사문을 확인하고 고칠 수 있습니다.';
+      var note = [];
+      if (r.hits) note.push('교회·심방 단어 ' + r.hits + '곳을 바로잡았습니다.');
+      if (r.refined) note.push('문장과 화자도 한 번 다듬었습니다.');
+      if (r.short) note.push('들린 말이 적습니다. 직접 보충해 주세요.');
+      if (r.looped) note.push('일부 구간은 소리가 불분명해 잘못 적혔을 수 있습니다.');
+      asrSet('done', '글자로 옮겼습니다. 이어서 세 칸 보고서를 만듭니다.', 100, note.join(' '));
+      $('#asrRetry').hidden = false;
+      goDraft(false);
+      asrSet('done', '완성했습니다. 세 칸 보고서가 준비됐습니다.', 100,
+        (note.join(' ') ? note.join(' ') + ' ' : '') + '고칠 부분은 보고서에서 바로 수정하고, 화자를 바꾸려면 위의 [이전]을 누르세요.');
+      toast('자동 글자 변환과 세 칸 보고서가 끝났습니다.');
+    }).catch(function (e) {
+      var msg = String((e && e.message) || e || '');
+      if (token !== ASR.token || ASR.cancel || /멈췄/.test(msg)) {
+        asrSet('fail', '자동 글자 변환을 멈췄습니다.', 0, '녹음 파일은 그대로 있습니다. 다시 시도하거나 전사문을 붙여넣으세요.');
+        $('#asrRetry').hidden = false;
+        return;
+      }
+      fail(msg);
+    }).then(function () {
+      ASR.busy = false;
+      $('#asrCancel').hidden = true;
+      $('#asrModel').disabled = false;
+      if (fromRecord) { var rs = $('#recState'); if (rs && !state.recording) rs.textContent = '녹음 완료'; }
+    });
   }
 
   /* ------------------------------------------------------- lines & render */
@@ -642,6 +1062,7 @@
     var built = buildLines(entries);
     if (!built.length) { toast('전사문에서 발화를 찾지 못했습니다.'); return false; }
     state.lines = built.map(function (l) { return { id: ++state.seq, speaker: l.speaker, text: l.text }; });
+    state.loadedRaw = String(raw || '').trim();
     return true;
   }
 
@@ -1133,15 +1554,15 @@
     if (AI.onDeviceState === 'available') {
       chip.className = 'ai-chip ok';
       chip.textContent = '사용 가능';
-      txt.textContent = '이 브라우저의 내장 AI(온디바이스)를 먼저 씁니다. 전사문은 기기 밖으로 나가지 않습니다.';
+      txt.textContent = '브라우저에 들어 있는 AI로 문장을 먼저 다듬습니다. 내용은 기기 밖으로 나가지 않습니다.';
     } else if (AI.onDeviceState === 'downloadable') {
       chip.className = 'ai-chip';
       chip.textContent = '모델 미설치';
-      txt.textContent = '내장 AI 모델이 아직 설치되지 않았습니다. 로컬 한국어 엔진으로 정리합니다.';
+      txt.textContent = '브라우저 AI가 아직 준비되지 않아 이 앱에 들어 있는 정리 도구로 정리합니다.';
     } else if (AI.onDeviceState === 'unavailable') {
       chip.className = 'ai-chip off';
       chip.textContent = '없음';
-      txt.textContent = '이 브라우저에는 내장 AI가 없습니다(iOS Safari 등). 로컬 한국어 엔진으로 정리합니다.';
+      txt.textContent = '이 브라우저에는 AI가 들어 있지 않아, 이 앱에 들어 있는 정리 도구로 정리합니다.';
     } else {
       chip.className = 'ai-chip';
       chip.textContent = '확인 중';
@@ -1149,7 +1570,7 @@
     }
     var sm = $('#aiSummaryState');
     if (sm) {
-      sm.textContent = AI.onDeviceState === 'available' ? '온디바이스 AI 우선' : '기본: 로컬 한국어 엔진';
+      sm.textContent = AI.onDeviceState === 'available' ? '브라우저 AI로 다듬기' : '기본: 이 기기 안 정리 도구';
     }
   }
 
@@ -1207,7 +1628,7 @@
   function pickEngine() {
     // 비용 0원 · 외부 전송 0: 브라우저 내장 AI가 준비된 경우에만 쓴다.
     if (AI.onDeviceState === 'available' && AI.onDevice) {
-      return { key: 'ondevice', label: '온디바이스 AI', run: function () { return runOnDevice(buildTranscript(6000)); } };
+      return { key: 'ondevice', label: '브라우저 AI', run: function () { return runOnDevice(buildTranscript(6000)); } };
     }
     return null;
   }
@@ -1217,7 +1638,7 @@
     if (!b || !n) return;
     AI.last = kind;
     b.className = 'engine-badge' + (kind === 'local' ? '' : ' ai');
-    b.textContent = kind === 'ondevice' ? '온디바이스 AI' : '로컬 한국어 엔진';
+    b.textContent = kind === 'ondevice' ? '브라우저 AI' : '기본 정리 도구';
     if (status === 'busy') {
       n.textContent = 'AI로 다듬는 중입니다. 로컬 초안을 먼저 표시했습니다. 결과가 오면 초안을 바꿉니다.';
     } else if (status === 'failed') {
@@ -1404,12 +1825,25 @@
     stopStt();
     stopMeter();
     clearAudio();
+    ASR.token++;
+    ASR.cancel = true;
+    ASR.audio = null;
+    ASR.duration = 0;
+    ASR.blob = null;
+    ASR.chunkDone = 0;
+    ASR.chunkTotal = 1;
+    ASR.busy = false;
+    asrShow(false);
+    asrSet('idle', '음성을 글자로 옮길 준비를 하고 있습니다.', 0, '');
+    if ($('#asrRetry')) $('#asrRetry').hidden = true;
+    if ($('#asrCancel')) $('#asrCancel').hidden = true;
     AI.token++;
     setEngine('local', '');
     renderAiStatus();
     state.chunks = [];
     state.lines = [];
     state.seq = 0;
+    state.loadedRaw = '';
     state.recStart = 0;
     state.copied = '';
     state.draft = { s1: '', s2: '', s3: '' };
@@ -1525,15 +1959,43 @@
     $('#audioInput').addEventListener('change', function () {
       var f = this.files && this.files[0];
       if (!f) return;
-      if (!/^audio\//.test(f.type) && !/\.(m4a|mp3|wav|aac|ogg|webm)$/i.test(f.name)) {
+      if (!/^audio\//.test(f.type) && !/\.(m4a|mp3|wav|aac|ogg|webm|mp4)$/i.test(f.name)) {
         toast('오디오 파일이 아닙니다.'); this.value = ''; return;
       }
-      setAudio({ url: URL.createObjectURL(f), name: f.name, size: f.size, mime: f.type || '' });
-      toast('오디오를 메모리에 올렸습니다. 이 화면을 닫으면 사라집니다.');
+      setAudio({ url: URL.createObjectURL(f), blob: f, name: f.name, size: f.size, mime: f.type || '' });
+      toast('파일을 올렸습니다. 기기 안에서 바로 글자로 옮깁니다.');
+      autoTranscribe(f, { from: 'file' });
     });
     $('#audioDrop').addEventListener('keydown', function (e) {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#audioInput').click(); }
     });
+    // 자동 글자 변환 제어
+    $('#asrRetry').addEventListener('click', function () {
+      var b = ASR.blob || (state.audio && state.audio.blob);
+      if (!b) { toast('먼저 녹음 파일을 올려 주세요.'); return; }
+      var edited = ['s1', 's2', 's3'].some(function (k) { return $('#' + k).value !== state.draft[k]; });
+      if (edited) {
+        openModal({
+          title: '다시 글자로 옮길까요?',
+          body: '지금 보고서에 직접 고쳤거나 담은 내용이 새 전사문으로 바뀝니다. 필요한 문장은 먼저 복사해 두세요.',
+          ok: '다시 옮기기',
+          onOk: function () { closeModal(); autoTranscribe(b, { from: 'retry' }); }
+        });
+        return;
+      }
+      autoTranscribe(b, { from: 'retry' });
+    });
+    $('#asrCancel').addEventListener('click', function () {
+      ASR.cancel = true;
+      ASR.token++;
+      asrSet('fail', '자동 글자 변환을 멈췄습니다.', 0, '녹음 파일은 그대로 있습니다. 다시 시도하거나 전사문을 붙여넣으세요.');
+      $('#asrRetry').hidden = false;
+    });
+    $('#asrModel').addEventListener('change', function () {
+      ASR.modelId = this.value === 'tiny' ? 'tiny' : 'base';
+      toast(this.value === 'tiny' ? '다음 변환은 빠른 방식으로 합니다.' : '다음 변환은 정확한 방식으로 합니다.');
+    });
+
     $('#txtInput').addEventListener('change', function () {
       var f = this.files && this.files[0];
       if (!f) return;
@@ -1549,7 +2011,7 @@
     $('#fileNext').addEventListener('click', function () {
       var raw = $('#transcriptInput').value.trim();
       if (!raw && !state.audio) { toast('전사문을 붙여넣거나 녹음 파일을 올려 주세요.'); return; }
-      if (raw) {
+      if (raw && raw !== state.loadedRaw) {
         if (!loadTranscript(raw)) return;
       }
       showStep(2);
@@ -1589,8 +2051,19 @@
     $('#back2').addEventListener('click', function () { showStep(2); });
     $('#printBtn').addEventListener('click', function () {
       syncReport();
-      try { window.print(); } catch (e) { toast('이 브라우저에서는 인쇄를 열 수 없습니다.'); }
+      if (state.step !== 3) showStep(3);
+      setTimeout(function () {
+        try { window.print(); } catch (e) { toast('이 브라우저에서는 인쇄 창을 열 수 없습니다.'); }
+      }, 120);
     });
+    if ($('#printAgain')) {
+      $('#printAgain').addEventListener('click', function () {
+        showStep(3);
+        setTimeout(function () {
+          try { window.print(); } catch (e) { toast('이 브라우저에서는 인쇄 창을 열 수 없습니다.'); }
+        }, 120);
+      });
+    }
     $('#redraftBtn').addEventListener('click', function () {
       var edited = ['s1', 's2', 's3'].some(function (k) {
         return $('#' + k).value !== state.draft[k];
@@ -1664,6 +2137,11 @@
       if (state.recording) {
         e.preventDefault();
         e.returnValue = '녹음 중입니다. 창을 닫으면 녹음이 사라집니다.';
+        return e.returnValue;
+      }
+      if (ASR.busy) {
+        e.preventDefault();
+        e.returnValue = '글자로 옮기는 중입니다. 창을 닫으면 지금까지 한 작업이 사라집니다.';
         return e.returnValue;
       }
       if (state.lines.length || state.report.s1 || state.report.s2 || state.report.s3) {
@@ -1770,6 +2248,8 @@
     $('#fDate').value = todayVal();
     state.report.date = $('#fDate').value;
     initSttUi();
+    ASR.modelId = $('#asrModel') && $('#asrModel').value === 'tiny' ? 'tiny' : 'base';
+    asrSet('idle', '음성을 글자로 옮길 준비를 하고 있습니다.', 0, '');
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(function () { if (state.step === 3) growReport(); });
     }

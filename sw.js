@@ -4,7 +4,7 @@
  */
 'use strict';
 
-var CACHE = 'simbang-shell-v0.4';
+var CACHE = 'simbang-shell-v0.6';
 var SHELL = [
   './',
   './index.html',
