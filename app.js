@@ -1336,6 +1336,7 @@
     $('#asrModel').disabled = true;
     startElapsed();
     startStallWatch(token);
+    lockScreen();          // 처리하는 동안 화면이 꺼지지 않게
     setAsrTag('확인 중');
     asrSet('load', fromPlayback
       ? '파일을 처음부터 다시 들으면서 글자로 옮길 준비를 하고 있습니다.'
@@ -1464,6 +1465,7 @@
       ASR.stage = '';
       stopElapsed();
       stopStallWatch();
+      releaseLock();
       $('#asrCancel').hidden = true;
       $('#asrModel').disabled = false;
       if (fromRecord) { var rs = $('#recState'); if (rs && !state.recording) rs.textContent = '녹음 완료'; }
